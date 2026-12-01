@@ -130,3 +130,109 @@ func TestCommandRunnerRestoreMySQLReadsManagedBackup(t *testing.T) {
 		t.Fatalf("restore stdin = %q", stdin)
 	}
 }
+
+func TestCommandRunnerQueryMySQLDatabaseUsesStdinAndPositionalArguments(t *testing.T) {
+	for _, test := range []struct {
+		flavor    MySQLFlavor
+		client    string
+		hardening string
+		limit     string
+	}{
+		{MySQLFlavorMariaDB, "mariadb", "--sandbox", "max_statement_time=30"},
+		{MySQLFlavorMySQL, "mysql", "--skip-system-command", "max_execution_time=30000"},
+	} {
+		t.Run(string(test.flavor), func(t *testing.T) {
+			projectDir, binary := fakeMySQLDocker(t, "id\n1\n")
+			sql := "SELECT 'o''brien'; -- $(touch /tmp/x)"
+			output, err := (CommandRunner{Binary: binary}).QueryMySQLDatabase(context.Background(), projectDir, "db", test.flavor, "shop db", "rlws_ab", "s3cret", sql, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if output != "id\n1\n" {
+				t.Fatalf("output = %q", output)
+			}
+			args, stdin := recordedMySQLExec(t, binary)
+			script := `IFS= read -r MYSQL_PWD && export MYSQL_PWD && exec ` + test.client +
+				` --protocol=tcp --host=127.0.0.1 --user="$0" --database="$1" --default-character-set=utf8mb4 --connect-timeout=5 --binary-mode ` +
+				test.hardening + ` --batch --init-command="SET SESSION ` + test.limit + `, lock_wait_timeout=5, innodb_lock_wait_timeout=5"`
+			want := expectedComposeArguments(projectDir, "exec", "-T", "db", "sh", "-c", script, "rlws_ab", "shop db")
+			if strings.Join(args, "\x00") != strings.Join(want, "\x00") {
+				t.Fatalf("exec arguments = %#v, want %#v", args, want)
+			}
+			if stdin != "s3cret\n"+sql {
+				t.Fatalf("stdin = %q", stdin)
+			}
+			for _, arg := range args {
+				if strings.Contains(arg, "s3cret") || strings.Contains(arg, "touch") {
+					t.Fatalf("password or SQL on the command line: %q", arg)
+				}
+			}
+		})
+	}
+}
+
+func TestCommandRunnerQueryMySQLDatabaseUsesTableLayoutForScripts(t *testing.T) {
+	projectDir, binary := fakeMySQLDocker(t, "")
+	if _, err := (CommandRunner{Binary: binary}).QueryMySQLDatabase(context.Background(), projectDir, "db", MySQLFlavorMariaDB, "shop", "rlws_ab", "pw", "SELECT 1; SELECT 2", true); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := recordedMySQLExec(t, binary)
+	if script := args[len(args)-3]; !strings.Contains(script, " --table ") || strings.Contains(script, "--batch") {
+		t.Fatalf("script = %s", script)
+	}
+}
+
+func TestCommandRunnerQueryMySQLDatabaseRejectsInvalidArguments(t *testing.T) {
+	runner := CommandRunner{}
+	for _, test := range []struct {
+		service, database, login, password, sql string
+		flavor                                  MySQLFlavor
+	}{
+		{"", "shop", "rlws_ab", "pw", "SELECT 1", MySQLFlavorMariaDB},
+		{"db", "", "rlws_ab", "pw", "SELECT 1", MySQLFlavorMariaDB},
+		{"db", "shop", "", "pw", "SELECT 1", MySQLFlavorMariaDB},
+		{"db", "shop", "rlws_ab", "", "SELECT 1", MySQLFlavorMariaDB},
+		{"db", "shop", "rlws_ab", "pw\nSELECT 'injected'", "SELECT 1", MySQLFlavorMariaDB},
+		{"db", "shop", "rlws_ab", "pw", "  ", MySQLFlavorMariaDB},
+		{"db", "shop", "rlws_ab", "pw", "SELECT\x001", MySQLFlavorMariaDB},
+		{"db", "shop", "rlws_ab", "pw", "SELECT 1", MySQLFlavor("sqlite")},
+	} {
+		if _, err := runner.QueryMySQLDatabase(t.Context(), t.TempDir(), test.service, test.flavor, test.database, test.login, test.password, test.sql, false); err == nil {
+			t.Fatalf("accepted %#v", test)
+		}
+	}
+}
+
+func TestCommandRunnerQueryMySQLDatabaseHidesDiagnostics(t *testing.T) {
+	projectDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(projectDir, "compose.yml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(t.TempDir(), "docker")
+	script := "#!/bin/sh\ncase \" $* \" in *\" config \"*) printf '{}\\n';; *\" exec \"*) echo \"ERROR 1064 near 'hunter2'\" >&2; exit 1;; esac\n"
+	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (CommandRunner{Binary: binary}).QueryMySQLDatabase(t.Context(), projectDir, "db", MySQLFlavorMySQL, "shop", "rlws_ab", "pw", "SELECT 'hunter2'", false)
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("diagnostic leaked: %v", err)
+	}
+}
+
+func TestCommandRunnerImportMySQLDatabaseSendsPasswordThenDump(t *testing.T) {
+	projectDir, binary := fakeMySQLDocker(t, "")
+	dump := "CREATE TABLE t (id int);\n"
+	if err := (CommandRunner{Binary: binary}).ImportMySQLDatabase(t.Context(), projectDir, "db", MySQLFlavorMySQL, "shop", "rlws_ab", "pw", []byte(dump)); err != nil {
+		t.Fatal(err)
+	}
+	args, stdin := recordedMySQLExec(t, binary)
+	script := args[len(args)-3]
+	if stdin != "pw\n"+dump || !strings.Contains(script, "--binary-mode --skip-system-command --batch") || strings.Contains(script, "--init-command") {
+		t.Fatalf("script = %s, stdin = %q", script, stdin)
+	}
+	for _, contents := range [][]byte{nil, []byte("a\x00b"), []byte("\xff\xfe"), make([]byte, maxDatabaseDumpBytes+1)} {
+		if err := (CommandRunner{}).ImportMySQLDatabase(t.Context(), t.TempDir(), "db", MySQLFlavorMySQL, "shop", "rlws_ab", "pw", contents); err == nil {
+			t.Fatal("accepted an invalid dump")
+		}
+	}
+}

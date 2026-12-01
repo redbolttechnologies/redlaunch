@@ -6,16 +6,16 @@
     <div class="page-heading-copy">
       <nav class="application-details-breadcrumb" aria-label="Breadcrumb"><a href="/databases?tab=managed-databases">{{template "managed-database-icon"}} Databases</a><span aria-hidden="true">›</span><span aria-current="page">{{.DatabaseWorkspacePage.Database.Name}}</span></nav>
       <div class="database-console-title"><h1 id="page-title">{{.DatabaseWorkspacePage.Database.Name}}</h1><span class="service-status-badge {{if .DatabaseWorkspacePage.Available}}service-status-running{{else}}service-status-stopped{{end}}"><span class="status-dot" aria-hidden="true"></span>{{if .DatabaseWorkspacePage.Available}}Active{{else}}Unavailable{{end}}</span></div>
-      <p>Browse schemas and run SQL as <code>{{.DatabaseWorkspacePage.Database.Owner}}</code>.</p>
+      <p>{{if .DatabaseWorkspacePage.MySQL}}Browse tables and run SQL with full access to this {{engineName .DatabaseWorkspacePage.Database.Provider}} database.{{else}}Browse schemas and run SQL as <code>{{.DatabaseWorkspacePage.Database.Owner}}</code>.{{end}}</p>
     </div>
   </header>
-  <div class="database-workspace" data-database-workspace>
+  <div class="database-workspace" data-database-workspace data-sql-dialect="{{if .DatabaseWorkspacePage.MySQL}}mysql{{else}}postgres{{end}}">
     <aside class="service-widget database-schema-browser" aria-labelledby="database-schema-title">
-      <header class="service-widget-header"><h2 class="database-panel-title" id="database-schema-title">{{template "managed-database-icon"}} Schemas &amp; Tables</h2><a class="button button-secondary database-refresh-button" href="{{databaseWorkspacePath .DatabaseWorkspacePage.Database.Name}}" aria-label="Refresh schemas and tables" title="Refresh schemas and tables">{{template "database-refresh-icon"}}</a></header>
+      <header class="service-widget-header"><h2 class="database-panel-title" id="database-schema-title">{{template "managed-database-icon"}} {{if .DatabaseWorkspacePage.MySQL}}Tables{{else}}Schemas &amp; Tables{{end}}</h2><a class="button button-secondary database-refresh-button" href="{{databaseWorkspacePath .DatabaseWorkspacePage.Database.Name}}" aria-label="Refresh {{if .DatabaseWorkspacePage.MySQL}}tables{{else}}schemas and tables{{end}}" title="Refresh {{if .DatabaseWorkspacePage.MySQL}}tables{{else}}schemas and tables{{end}}">{{template "database-refresh-icon"}}</a></header>
       <div class="database-schema-body">
         <div class="field database-table-search">{{template "database-search-icon"}}<label class="sr-only" for="database-table-search">Search tables</label><input id="database-table-search" type="search" placeholder="Search tables…" data-table-search></div>
         {{range .DatabaseWorkspacePage.Schemas}}{{$schema := .Name}}
-        <details class="database-schema" data-schema data-schema-name="{{.Name}}"{{if eq .Name "public"}} open{{end}}><summary>{{template "managed-database-icon"}}<span>{{.Name}}</span></summary>
+        <details class="database-schema" data-schema data-schema-name="{{.Name}}"{{if or (eq .Name "public") $.DatabaseWorkspacePage.MySQL}} open{{end}}><summary>{{template "managed-database-icon"}}<span>{{.Name}}</span></summary>
           <ul class="database-table-list">
             {{range .Tables}}
             <li class="database-table-row" data-table-row data-table-menu data-table-search-name="{{.Name}}">
@@ -49,7 +49,7 @@
           <div class="database-editor-body"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <div class="database-code-surface" data-code-surface>
               <pre class="database-line-numbers" aria-hidden="true" data-line-numbers>1</pre>
-              <div class="database-code-input"><pre class="database-sql-highlight" aria-hidden="true" data-sql-highlight></pre><label class="sr-only" for="database-sql">SQL statement or script</label><textarea id="database-sql" class="database-sql-editor" name="sql" rows="5" maxlength="65536" spellcheck="false" wrap="off" required placeholder="SELECT * FROM &quot;public&quot;.&quot;your_table&quot; LIMIT 1000;">{{.DatabaseWorkspacePage.SQL}}</textarea></div>
+              <div class="database-code-input"><pre class="database-sql-highlight" aria-hidden="true" data-sql-highlight></pre><label class="sr-only" for="database-sql">SQL statement or script</label><textarea id="database-sql" class="database-sql-editor" name="sql" rows="5" maxlength="65536" spellcheck="false" wrap="off" required placeholder="{{if .DatabaseWorkspacePage.MySQL}}SELECT * FROM `your_table` LIMIT 1000;{{else}}SELECT * FROM &quot;public&quot;.&quot;your_table&quot; LIMIT 1000;{{end}}">{{.DatabaseWorkspacePage.SQL}}</textarea></div>
             </div>
             <div class="database-editor-help muted"><span>Ctrl/⌘ + Enter to run query</span><span>Ctrl/⌘ + K to format</span><span>Results are limited to 1,000 rows.</span></div><p class="muted database-write-warning">Write operations change the database immediately.</p><p class="muted htmx-indicator" role="status">Running query…</p>
           </div>
@@ -60,13 +60,13 @@
   </div>
 
   <dialog class="application-dialog" id="database-dump-import-dialog" aria-labelledby="database-dump-import-title" data-dump-import-dialog{{if .DatabaseWorkspacePage.ImportOpen}} open{{end}}>
-    <div class="application-dialog-panel"><header class="application-dialog-header"><div><h2 id="database-dump-import-title">Import database dump</h2><p>Restore a plain SQL or PostgreSQL custom-format dump into <strong>{{.DatabaseWorkspacePage.Database.Name}}</strong> as its database owner.</p></div></header>
+    <div class="application-dialog-panel"><header class="application-dialog-header"><div><h2 id="database-dump-import-title">Import database dump</h2><p>{{if .DatabaseWorkspacePage.MySQL}}Restore a plain SQL dump into <strong>{{.DatabaseWorkspacePage.Database.Name}}</strong> with full access to this database only.{{else}}Restore a plain SQL or PostgreSQL custom-format dump into <strong>{{.DatabaseWorkspacePage.Database.Name}}</strong> as its database owner.{{end}}</p></div></header>
       {{if .DatabaseWorkspacePage.ImportError}}<div class="application-alert" role="alert">{{.DatabaseWorkspacePage.ImportError}}</div>{{end}}
       <form class="application-form" method="post" action="{{databaseWorkspacePath .DatabaseWorkspacePage.Database.Name}}/import" enctype="multipart/form-data" data-dump-import-form>
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <div class="field"><label for="database-dump-file">Dump file</label><input id="database-dump-file" name="dump" type="file" accept=".sql,.dump,.backup,application/octet-stream" required><span class="field-help">Maximum 32 MiB. SQL must be UTF-8; gzip/zip and directory-format dumps are not supported. Use a current PostgreSQL client. Plain SQL dumps should use --no-owner --no-privileges.</span></div>
+        <div class="field"><label for="database-dump-file">Dump file</label><input id="database-dump-file" name="dump" type="file" accept="{{if .DatabaseWorkspacePage.MySQL}}.sql{{else}}.sql,.dump,.backup,application/octet-stream{{end}}" required><span class="field-help">{{if .DatabaseWorkspacePage.MySQL}}Maximum 32 MiB. SQL must be UTF-8; compressed dumps are not supported. Objects with another DEFINER, CREATE DATABASE for another database, and USE of another database fail.{{else}}Maximum 32 MiB. SQL must be UTF-8; gzip/zip and directory-format dumps are not supported. Use a current PostgreSQL client. Plain SQL dumps should use --no-owner --no-privileges.{{end}}</span></div>
         <label class="checkbox-field"><input type="checkbox" name="confirm" value="1" required> I understand that this import may change existing objects and data. I have a current backup.</label>
-        <p class="field-help">Import stops on the first error. Only import dumps you trust. Transaction control inside SQL dumps can prevent a complete rollback.</p>
+        <p class="field-help">Import stops on the first error. Only import dumps you trust. {{if .DatabaseWorkspacePage.MySQL}}Statements before the error stay applied.{{else}}Transaction control inside SQL dumps can prevent a complete rollback.{{end}}</p>
         <footer class="application-form-actions"><a class="button button-secondary" href="{{databaseWorkspacePath .DatabaseWorkspacePage.Database.Name}}" data-dump-import-close>Cancel</a><button class="button button-destructive" type="submit" data-dump-import-submit>Import dump</button></footer><p class="field-help" role="status" data-dump-import-progress hidden>Importing dump… Keep this page open. This may take several minutes.</p>
       </form>
     </div>

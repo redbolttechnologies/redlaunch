@@ -52,7 +52,6 @@ var (
 	ErrManagedDatabaseEngineNotProvisioned = errors.New("database engine has not been started yet")
 	ErrManagedDatabaseEngineNotReady       = errors.New("database engine did not become ready")
 	ErrManagedDatabaseUserOwnsDatabase     = errors.New("the database user owns a database")
-	ErrManagedDatabaseWorkspaceUnsupported = errors.New("the SQL workspace is only available for Postgres databases")
 	ErrManagedDatabaseUserTooLong          = errors.New("database user is too long for this provider")
 	ErrManagedDatabaseAlreadyExists        = errors.New("managed database already exists")
 	ErrManagedDatabaseNotFound             = errors.New("managed database not found")

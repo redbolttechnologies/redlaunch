@@ -470,10 +470,10 @@ container does not remove the database.
   database while editing schedules or managing backup history, with
   confirmation before restoring or deleting a backup. Settings separates
   cluster details and runtime controls from the disable action.
-- **SQL workspace (Postgres only).** Click a Postgres database name on
-  **Databases → Databases** to open its SQL workspace. MariaDB and MySQL
-  databases have no workspace or dump import yet; use the Backups tab, or
-  connect from an application. Schemas and tables appear on the left, with an SQL editor
+- **SQL workspace.** Click a database name on **Databases → Databases** to
+  open its SQL workspace; it works for Postgres, MariaDB, and MySQL. Schemas
+  and tables appear on the left (a MariaDB or MySQL database is a single
+  schema, so only its tables are listed), with an SQL editor
   above query results on the right. Expand a table to see its columns in
   database order. Right-click a table (or use its actions button or Shift+F10)
   and choose **Show data (max. 1000 rows)** to load and automatically execute a
@@ -493,6 +493,22 @@ container does not remove the database.
   use `LIMIT` in custom queries to bound work. Multi-result scripts with
   differing column counts display escaped text output. psql backslash commands
   are not supported.
+- **MariaDB and MySQL workspace safety.** The `mariadb`/`mysql` client runs
+  its own commands (`system`, `source`, `tee`, `\!`) inside the container, and
+  root can reach every database, so neither is used for workspace SQL. (The
+  table listing is a fixed read-only catalog query and does run as root.) Each
+  SQL execution and dump import runs as a temporary account that exists only
+  for that request: it can connect only from inside the container, has
+  `ALL PRIVILEGES` on the selected database alone (no `GRANT OPTION`, no file
+  or administrative privileges), and is dropped afterwards, after killing its
+  connections if the query failed. Its password travels on stdin, never on a
+  command line, and client commands are switched off (`--binary-mode` plus
+  `--sandbox` on MariaDB or `--skip-system-command` on MySQL). Queries use a
+  30-second statement timeout (MySQL applies it to `SELECT` only), a 5-second
+  lock timeout, and the same output and row limits as Postgres. A single
+  statement shows a table; a script with several statements shows the client's
+  text tables. A statement without a result set, including a `SELECT` that
+  returns no rows, reports success.
 - **Dump import.** **Import dump file…** opens a confirmation dialog for
   restoring into the selected managed database. Plain UTF-8 `.sql` and
   PostgreSQL custom-format dumps (`pg_dump -Fc`, commonly `.dump` or `.backup`)
@@ -510,6 +526,11 @@ container does not remove the database.
   objects are not automatically dropped, and source roles are not created.
   Successful import refreshes the workspace and displays a confirmation toast;
   dump contents are not displayed or retained by Redlaunch after the request.
+  MariaDB and MySQL accept plain UTF-8 `.sql` dumps up to 32 MiB, such as
+  Redlaunch's own backups or `mysqldump` output, replayed as the temporary
+  account above. A dump therefore cannot create other databases, switch to
+  one, or create objects with another `DEFINER`; the import stops at the first
+  error, and statements before it stay applied.
 - **Database credentials.** Update a PostgreSQL service's database user and
   password from its service details page. The live database role is updated
   first, then the managed environment files, and the service restarts to apply

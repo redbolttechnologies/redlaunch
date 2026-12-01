@@ -19,7 +19,15 @@ type databaseQueryRunner interface {
 // GetDatabaseWorkspace returns a managed database and its user schemas, tables,
 // and columns in their PostgreSQL ordinal order.
 func (s *ManagedDatabases) GetDatabaseWorkspace(ctx context.Context, name string) (application.ManagedDatabase, []application.DatabaseSchema, error) {
-	item, directory, runner, err := s.databaseQueryTarget(ctx, name)
+	item, err := s.workspaceDatabase(ctx, name)
+	if err != nil {
+		return item, nil, err
+	}
+	if item.Provider != application.ManagedDatabaseProviderPostgres {
+		schemas, err := s.mysqlWorkspaceSchemas(ctx, item)
+		return item, schemas, err
+	}
+	directory, runner, err := s.databaseQueryTarget(ctx, item)
 	if err != nil {
 		return item, nil, err
 	}
@@ -59,13 +67,24 @@ func databaseTableSQL(schema, table string) string {
 	return "SELECT * FROM " + postgresQuoteIdentifier(schema) + "." + postgresQuoteIdentifier(table) + " LIMIT 1000;"
 }
 
-// RunDatabaseQuery explicitly executes SQL using the database owner's role.
+// RunDatabaseQuery explicitly executes SQL using the database owner's role, or
+// for MariaDB and MySQL a temporary account with the owner's access.
 func (s *ManagedDatabases) RunDatabaseQuery(ctx context.Context, name, sql string) (application.DatabaseQueryResult, error) {
 	var result application.DatabaseQueryResult
-	if len(sql) > 64*1024 || strings.TrimSpace(sql) == "" || strings.HasPrefix(strings.TrimSpace(sql), `\`) || strings.ContainsRune(sql, 0) {
+	if len(sql) > 64*1024 || strings.TrimSpace(sql) == "" || strings.ContainsRune(sql, 0) {
+		return result, errors.New("enter SQL (up to 64 KiB)")
+	}
+	item, err := s.workspaceDatabase(ctx, name)
+	if err != nil {
+		return result, err
+	}
+	if item.Provider != application.ManagedDatabaseProviderPostgres {
+		return s.runMySQLQuery(ctx, item, sql)
+	}
+	if strings.HasPrefix(strings.TrimSpace(sql), `\`) {
 		return result, errors.New("enter SQL (up to 64 KiB); psql commands are not supported")
 	}
-	item, directory, runner, err := s.databaseQueryTarget(ctx, name)
+	directory, runner, err := s.databaseQueryTarget(ctx, item)
 	if err != nil {
 		return result, err
 	}
@@ -101,7 +120,14 @@ func (s *ManagedDatabases) ImportDatabaseDump(ctx context.Context, name string, 
 	if err != nil || len(contents) == 0 || len(contents) > application.DatabaseDumpMaxBytes {
 		return errors.New("select a non-empty SQL or custom-format dump up to 32 MiB")
 	}
-	item, directory, _, err := s.databaseQueryTarget(ctx, name)
+	item, err := s.workspaceDatabase(ctx, name)
+	if err != nil {
+		return err
+	}
+	if item.Provider != application.ManagedDatabaseProviderPostgres {
+		return s.importMySQLDump(ctx, item, contents)
+	}
+	directory, _, err := s.databaseQueryTarget(ctx, item)
 	if err != nil {
 		return err
 	}
@@ -122,30 +148,29 @@ func (s *ManagedDatabases) ImportDatabaseDump(ctx context.Context, name string, 
 	return nil
 }
 
-func (s *ManagedDatabases) databaseQueryTarget(ctx context.Context, name string) (application.ManagedDatabase, string, databaseQueryRunner, error) {
+// workspaceDatabase resolves the managed database a workspace request names.
+func (s *ManagedDatabases) workspaceDatabase(ctx context.Context, name string) (application.ManagedDatabase, error) {
 	var item application.ManagedDatabase
 	name, err := application.ValidateManagedDatabaseName(name)
 	if err != nil {
-		return item, "", nil, err
+		return item, err
 	}
 	if err := s.requireEnabled(ctx); err != nil {
-		return item, "", nil, err
+		return item, err
 	}
-	item, err = s.repository.GetManagedDatabase(ctx, name)
-	if err != nil {
-		return item, "", nil, err
-	}
-	if item.Provider != application.ManagedDatabaseProviderPostgres {
-		return item, "", nil, application.ErrManagedDatabaseWorkspaceUnsupported
-	}
+	return s.repository.GetManagedDatabase(ctx, name)
+}
+
+// databaseQueryTarget prepares a Postgres database for SQL execution.
+func (s *ManagedDatabases) databaseQueryTarget(ctx context.Context, item application.ManagedDatabase) (string, databaseQueryRunner, error) {
 	postgres := managedEngines[application.ManagedDatabaseProviderPostgres]
 	directory, err := s.engineDirectory(postgres)
 	if err != nil {
-		return item, "", nil, err
+		return "", nil, err
 	}
 	runner, ok := s.runner.(databaseQueryRunner)
 	if !ok {
-		return item, "", nil, errors.New("database queries are not configured")
+		return "", nil, errors.New("database queries are not configured")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -156,7 +181,7 @@ pg_has_role(%s, oid, 'MEMBER') AND (rolsuper OR rolcreaterole OR rolcreatedb OR 
 OR rolname IN ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program')));`, postgresQuoteLiteral(item.Owner))
 	privileged, err := postgres.run(s.runner, directory)(ctx, statement)
 	if err != nil || strings.TrimSpace(privileged) != "f" {
-		return item, "", nil, errors.New("SQL workspace requires a non-administrative database owner without host-access privileges")
+		return "", nil, errors.New("SQL workspace requires a non-administrative database owner without host-access privileges")
 	}
-	return item, directory, runner, nil
+	return directory, runner, nil
 }

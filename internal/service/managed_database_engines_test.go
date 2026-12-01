@@ -376,15 +376,6 @@ func TestMySQLBackupAndRestoreUseTheDatabaseEngine(t *testing.T) {
 	}
 }
 
-func TestSQLWorkspaceIsPostgresOnly(t *testing.T) {
-	runner := &managedDatabasesRunnerFake{running: true}
-	managed := enabledManagedDatabasesForCreation(t, runner)
-	createMariaDB(t, managed, "shop", "shop")
-	if _, _, err := managed.GetDatabaseWorkspace(t.Context(), "shop"); !errors.Is(err, application.ErrManagedDatabaseWorkspaceUnsupported) {
-		t.Fatalf("workspace error = %v", err)
-	}
-}
-
 func TestGetEnginesReportsProvisioningAndCounts(t *testing.T) {
 	runner := &managedDatabasesRunnerFake{running: true}
 	managed := enabledManagedDatabasesForCreation(t, runner)

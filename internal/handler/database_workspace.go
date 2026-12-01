@@ -18,6 +18,7 @@ type databaseWorkspaceService interface {
 
 type databaseWorkspacePageData struct {
 	Database    application.ManagedDatabase
+	MySQL       bool
 	Schemas     []application.DatabaseSchema
 	SQL         string
 	Result      *application.DatabaseQueryResult
@@ -26,6 +27,10 @@ type databaseWorkspacePageData struct {
 	ImportOpen  bool
 	ImportError string
 	Notice      string
+}
+
+func managedDatabaseIsMySQLFamily(provider string) bool {
+	return provider == application.ManagedDatabaseProviderMariaDB || provider == application.ManagedDatabaseProviderMySQL
 }
 
 func managedDatabaseWorkspacePath(name string) string {
@@ -64,13 +69,16 @@ func (h *Handler) databaseWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Database = item
+	data.MySQL = managedDatabaseIsMySQLFamily(item.Provider)
 	data.Schemas = schemas
 	data.Available = err == nil
 	data.ImportOpen = r.URL.Query().Get("import") == "1"
 	if r.URL.Query().Get("notice") == "dump-imported" {
 		data.Notice = "Database dump imported successfully."
 	}
-	if err != nil {
+	if err != nil && data.MySQL {
+		data.Error = "The database tables could not be loaded. Check that the database engine is running."
+	} else if err != nil {
 		data.Error = "The database schemas could not be loaded. Check that the cluster is running and the owner is a non-administrative role without host-access privileges."
 	}
 	if r.Method == http.MethodPost {
@@ -140,8 +148,10 @@ func (h *Handler) importDatabaseDump(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data := databaseWorkspacePageData{Database: item, Schemas: schemas, Available: err == nil, ImportOpen: true}
-	if err != nil {
+	data := databaseWorkspacePageData{Database: item, MySQL: managedDatabaseIsMySQLFamily(item.Provider), Schemas: schemas, Available: err == nil, ImportOpen: true}
+	if err != nil && data.MySQL {
+		data.ImportError = "The database is unavailable. Check that the database engine is running."
+	} else if err != nil {
 		data.ImportError = "The database is unavailable or its owner does not have a safe restore role."
 	} else if r.PostForm.Get("confirm") != "1" {
 		data.ImportError = "Confirm that this import may change existing database objects and data."
@@ -153,7 +163,9 @@ func (h *Handler) importDatabaseDump(w http.ResponseWriter, r *http.Request) {
 			defer file.Close()
 			if header.Size == 0 || header.Size > application.DatabaseDumpMaxBytes {
 				data.ImportError = "Choose a non-empty dump file up to 32 MiB."
-			} else if err := importer.ImportDatabaseDump(r.Context(), item.Name, file); err != nil {
+			} else if err := importer.ImportDatabaseDump(r.Context(), item.Name, file); err != nil && data.MySQL {
+				data.ImportError = "Import failed. Check the SQL, privileges, and conflicting objects. A dump must only touch this database and must not use another DEFINER."
+			} else if err != nil {
 				data.ImportError = "Import failed. Check the format, PostgreSQL version, owner permissions, and conflicting objects. SQL dumps must not contain psql commands other than pg_dump's restriction envelope."
 			} else {
 				http.Redirect(w, r, managedDatabaseWorkspacePath(item.Name)+"?notice=dump-imported", http.StatusSeeOther)

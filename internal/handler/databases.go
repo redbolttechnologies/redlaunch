@@ -1125,7 +1125,6 @@ func managedDatabasesStatus(err error) int {
 		errors.Is(err, application.ErrManagedDatabaseProviderMismatch),
 		errors.Is(err, application.ErrManagedDatabaseUserTooLong),
 		errors.Is(err, application.ErrManagedDatabaseUserOwnsDatabase),
-		errors.Is(err, application.ErrManagedDatabaseWorkspaceUnsupported),
 		errors.Is(err, application.ErrBackupOperationInProgress),
 		errors.Is(err, application.ErrBackupScheduleDisabled),
 		errors.Is(err, application.ErrManagedDatabaseDefaultUserInUse):
@@ -1164,8 +1163,6 @@ func managedDatabasesUserMessage(err error) string {
 		return "This database engine has not been started yet."
 	case errors.Is(err, application.ErrManagedDatabaseEngineNotReady):
 		return "The database engine did not become ready in time. Check its logs and try again."
-	case errors.Is(err, application.ErrManagedDatabaseWorkspaceUnsupported):
-		return "The SQL workspace is only available for Postgres databases."
 	case errors.Is(err, application.ErrManagedDatabaseAlreadyExists):
 		return "A database with this name already exists."
 	case errors.Is(err, application.ErrManagedDatabaseNotFound):

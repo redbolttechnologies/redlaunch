@@ -18,6 +18,7 @@ import (
 type fakeWorkspaceDatabases struct {
 	*fakeManagedDatabases
 	name, sql  string
+	provider   string
 	schemas    []application.DatabaseSchema
 	result     application.DatabaseQueryResult
 	err        error
@@ -37,7 +38,7 @@ func (f *fakeWorkspaceDatabases) ImportDatabaseDump(_ context.Context, name stri
 }
 
 func (f *fakeWorkspaceDatabases) GetDatabaseWorkspace(_ context.Context, name string) (application.ManagedDatabase, []application.DatabaseSchema, error) {
-	return application.ManagedDatabase{Name: name, Owner: "shop"}, f.schemas, f.err
+	return application.ManagedDatabase{Name: name, Owner: "shop", Provider: f.provider}, f.schemas, f.err
 }
 func (f *fakeWorkspaceDatabases) RunDatabaseQuery(_ context.Context, name, sql string) (application.DatabaseQueryResult, error) {
 	f.name, f.sql = name, sql
@@ -237,5 +238,41 @@ func TestManagedDatabaseWorkspacePath(t *testing.T) {
 		if got := managedDatabaseWorkspacePath(name); got != want {
 			t.Fatalf("path = %s, want %s", got, want)
 		}
+	}
+}
+
+func TestDatabaseWorkspaceForMariaDBAdaptsDialectAndCopy(t *testing.T) {
+	h, f := newWorkspaceHandler(t)
+	f.provider = application.ManagedDatabaseProviderMariaDB
+	f.schemas = []application.DatabaseSchema{{Name: "shop", Tables: []application.DatabaseTable{{Name: "orders", SQL: "SELECT * FROM `shop`.`orders` LIMIT 1000;", Columns: []string{"id"}}}}}
+	body := databasesRequest(t, h, "GET", "/databases/shop", nil).Body.String()
+	for _, want := range []string{
+		`data-sql-dialect="mysql"`, `Browse tables and run SQL with full access to this MariaDB database.`, ` Tables</h2>`,
+		`<details class="database-schema" data-schema data-schema-name="shop" open>`, `aria-label="Refresh tables"`,
+		"placeholder=\"SELECT * FROM `your_table` LIMIT 1000;\"", "data-sql=\"SELECT * FROM `shop`.`orders` LIMIT 1000;\"",
+		`Restore a plain SQL dump into <strong>shop</strong> with full access to this database only.`, `accept=".sql"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("MariaDB workspace missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"custom-format", "--no-owner", "Schemas &amp; Tables"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("MariaDB workspace still shows Postgres copy %q", unwanted)
+		}
+	}
+	postgres, _ := newWorkspaceHandler(t)
+	if body := databasesRequest(t, postgres, "GET", "/databases/shop", nil).Body.String(); !strings.Contains(body, `data-sql-dialect="postgres"`) || !strings.Contains(body, "custom-format") {
+		t.Fatal("Postgres workspace lost its dialect")
+	}
+}
+
+func TestDatabaseWorkspaceForMySQLShowsEngineSpecificErrors(t *testing.T) {
+	h, f := newWorkspaceHandler(t)
+	f.provider = application.ManagedDatabaseProviderMySQL
+	f.err = errors.New("engine stopped")
+	body := databasesRequest(t, h, "GET", "/databases/shop", nil).Body.String()
+	if !strings.Contains(body, "The database tables could not be loaded. Check that the database engine is running.") || strings.Contains(body, "non-administrative") {
+		t.Fatal("MySQL workspace error mentions Postgres roles")
 	}
 }

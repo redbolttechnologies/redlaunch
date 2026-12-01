@@ -8,7 +8,12 @@
   const lineNumbers = workspace.querySelector("[data-line-numbers]");
   // Tokenization is presentation-only. Never turn SQL into HTML or interpolate
   // user text into markup; highlighted fragments are built with textContent.
-  const sqlTokens = /--[^\n]*|\/\*[\s\S]*?\*\/|\$([A-Za-z_][A-Za-z_0-9]*|)\$[\s\S]*?\$\1\$|\bE'(?:''|\\[\s\S]|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z_0-9]*\b|[^A-Za-z_0-9'"$-]+|[\s\S]/g;
+  // MariaDB and MySQL quote identifiers with backticks, treat # as a comment,
+  // and allow backslash escapes inside strings.
+  const mysql = workspace.dataset.sqlDialect === "mysql";
+  const sqlTokens = mysql
+    ? /--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|\\[\s\S]|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|`(?:``|[^`])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z_0-9]*\b|[^A-Za-z_0-9'"`#-]+|[\s\S]/g
+    : /--[^\n]*|\/\*[\s\S]*?\*\/|\$([A-Za-z_][A-Za-z_0-9]*|)\$[\s\S]*?\$\1\$|\bE'(?:''|\\[\s\S]|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z_0-9]*\b|[^A-Za-z_0-9'"$-]+|[\s\S]/g;
   const keywords = new Set("SELECT FROM WHERE JOIN LEFT RIGHT INNER OUTER ON AS INSERT INTO UPDATE DELETE CREATE ALTER DROP TABLE SCHEMA SET VALUES RETURNING ORDER GROUP BY HAVING LIMIT OFFSET WITH UNION ALL DISTINCT AND OR NOT NULL IS IN CASE WHEN THEN ELSE END ASC DESC BEGIN COMMIT ROLLBACK".split(" "));
 
   function tokens() {
@@ -23,7 +28,7 @@
     const fragment = document.createDocumentFragment();
     tokens().forEach((text) => {
       let kind = "";
-      if (text.startsWith("--") || text.startsWith("/*")) kind = "comment";
+      if (text.startsWith("--") || text.startsWith("/*") || (mysql && text.startsWith("#"))) kind = "comment";
       else if (/^(?:E?'|"|\$)/i.test(text)) kind = "string";
       else if (/^\d/.test(text)) kind = "number";
       else if (keywords.has(text.toUpperCase())) kind = "keyword";

@@ -45,9 +45,9 @@ func TestDatabasesInventoryShowsEnginesAndFilters(t *testing.T) {
 			t.Fatalf("inventory missing %q", want)
 		}
 	}
-	// Only Postgres databases have an SQL workspace.
-	if !strings.Contains(body, `href="/databases/restock_admin"`) || strings.Contains(body, `href="/databases/shop_catalog"`) {
-		t.Fatal("SQL workspace link is not limited to Postgres databases")
+	// Every engine has an SQL workspace.
+	if !strings.Contains(body, `href="/databases/restock_admin"`) || !strings.Contains(body, `href="/databases/shop_catalog"`) {
+		t.Fatal("databases of every engine must link to their SQL workspace")
 	}
 
 	filtered := databasesRequest(t, h, "GET", "/databases?engine=mariadb", nil).Body.String()
@@ -319,7 +319,6 @@ func TestManagedDatabasesMessagesForEngineErrors(t *testing.T) {
 		application.ErrManagedDatabaseProviderMismatch:     http.StatusBadRequest,
 		application.ErrManagedDatabaseUserTooLong:          http.StatusBadRequest,
 		application.ErrManagedDatabaseUserOwnsDatabase:     http.StatusBadRequest,
-		application.ErrManagedDatabaseWorkspaceUnsupported: http.StatusBadRequest,
 		application.ErrManagedDatabaseEngineNotProvisioned: http.StatusConflict,
 	} {
 		if got := managedDatabasesStatus(err); got != status {
