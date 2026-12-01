@@ -297,11 +297,33 @@ func (h *Handler) redirectToLogin(w http.ResponseWriter, r *http.Request, target
 }
 
 func (h *Handler) redirectToLoginWithError(w http.ResponseWriter, r *http.Request, target, errorCode string) {
+	// An HTMX request would follow a 303 transparently and swap the whole
+	// login page into a fragment target. Ask htmx for a full navigation
+	// instead, returning to the page the user was on rather than the fragment.
+	htmxRequest := r.Header.Get("HX-Request") == "true"
+	if htmxRequest {
+		target = htmxCurrentTarget(r, target)
+	}
 	values := url.Values{"next": {safeRedirectTarget(target)}}
 	if errorCode != "" {
 		values.Set("error", errorCode)
 	}
+	if htmxRequest {
+		w.Header().Set("HX-Redirect", "/login?"+values.Encode())
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 	http.Redirect(w, r, "/login?"+values.Encode(), http.StatusSeeOther)
+}
+
+// htmxCurrentTarget returns the path of the page that issued an HTMX request,
+// falling back to the given target when the header is missing or foreign.
+func htmxCurrentTarget(r *http.Request, fallback string) string {
+	current, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil || current.Host != r.Host {
+		return fallback
+	}
+	return current.RequestURI()
 }
 
 func loginErrorMessage(code string) string {

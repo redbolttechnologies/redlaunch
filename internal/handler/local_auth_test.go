@@ -159,3 +159,30 @@ func TestLocalLoginHTTPFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestUnauthenticatedHTMXRequestRedirectsWholePage(t *testing.T) {
+	web, _ := newLocalLoginHandler(t)
+	request := httptest.NewRequest(http.MethodGet, "https://example.com/fragments/dashboard", nil)
+	request.Header.Set("HX-Request", "true")
+	request.Header.Set("HX-Current-URL", "https://example.com/applications?tab=all")
+	response := httptest.NewRecorder()
+	web.Routes().ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized || response.Header().Get("Location") != "" {
+		t.Fatal("htmx request must not receive a followable redirect", response.Code)
+	}
+	if got, want := response.Header().Get("HX-Redirect"), "/login?next=%2Fapplications%3Ftab%3Dall"; got != want {
+		t.Fatalf("HX-Redirect = %q, want %q", got, want)
+	}
+	if strings.Contains(response.Body.String(), "Sign in") {
+		t.Fatal("login page leaked into fragment response")
+	}
+
+	foreign := httptest.NewRequest(http.MethodGet, "https://example.com/applications", nil)
+	foreign.Header.Set("HX-Request", "true")
+	foreign.Header.Set("HX-Current-URL", "https://evil.example/steal")
+	response = httptest.NewRecorder()
+	web.Routes().ServeHTTP(response, foreign)
+	if got, want := response.Header().Get("HX-Redirect"), "/login?next=%2Fapplications"; got != want {
+		t.Fatalf("foreign HX-Redirect = %q, want %q", got, want)
+	}
+}
