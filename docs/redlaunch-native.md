@@ -1,9 +1,9 @@
 # Redlaunch Native
 
 Redlaunch Native is a control panel for one Linux VPS without Docker. This guide
-covers installation, Caddy, sign-in,
-server metrics, applications, databases, language runtimes, users, updates, and access for coding
-assistants. The [spec](redlaunch-native-spec.md) describes the design.
+covers installation, Caddy, sign-in, server metrics, applications, databases,
+language runtimes, users, updates, and access for coding assistants. The
+[spec](redlaunch-native-spec.md) describes the design.
 
 > **Access to the panel is equivalent to root access.** It runs as root, because
 > it installs packages and manages system services. Create accounts only for
