@@ -258,11 +258,14 @@ func TestWorkspace(t *testing.T) {
 	}
 }
 
-func TestMySQLBackupsHaveNoTransactionIDs(t *testing.T) {
+func TestMySQL(t *testing.T) {
 	f := newFixture(t)
 	f.config.Architecture = "amd64"
 	f.policy = strings.ReplaceAll(strings.ReplaceAll(policy, "deb.mariadb.org", "repo.mysql.com"), "mariadb", "mysql")
 	f.install("mysql", "9.7")
+	if f.ran("update-alternatives --install /etc/mysql/my.cnf my.cnf /etc/mysql/redlaunch.cnf") > f.ran("install -y") {
+		t.Error("the package was installed before its option file was selected")
+	}
 	f.create("mysql", "shop", "owner")
 	if err := f.finish(f.StartBackup(t.Context(), "shop")); err != nil {
 		t.Fatal(err)

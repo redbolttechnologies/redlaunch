@@ -21,6 +21,8 @@ const (
 	// receive SQL from people.
 	clientUser = "redlaunch-sql"
 
+	mysqlOptionFile = "/etc/mysql/redlaunch.cnf"
+
 	adminOutputLimit = 1 << 20
 	logLines         = 500
 	maxLogs          = 2 << 20
@@ -62,6 +64,9 @@ type Engine struct {
 	traces []string
 	// files are the configuration written before the installation.
 	files map[string]string
+	// optionFile is one of files. MariaDB's client library, which other software
+	// can need, otherwise makes MySQL read MariaDB's options.
+	optionFile string
 	// data is deleted with the engine.
 	data []string
 }
@@ -97,7 +102,8 @@ var Engines = []Engine{
 		unit:   func(string) string { return "mariadb.service" },
 		traces: mysqlTraces,
 		files:  map[string]string{"/etc/mysql/mariadb.conf.d/90-redlaunch.cnf": "[mysqld]\nbind-address = " + loopback + "\n"},
-		data:   []string{"/var/lib/mysql", "/etc/mysql/mariadb.conf.d/90-redlaunch.cnf"},
+		// The package writes feedback.cnf itself and does not remove it.
+		data: []string{"/var/lib/mysql", "/etc/mysql/mariadb.conf.d/90-redlaunch.cnf", "/etc/mysql/mariadb.conf.d/feedback.cnf"},
 	},
 	{
 		ID: application.ManagedDatabaseProviderMySQL, Name: "MySQL", Source: "MySQL apt repository", Port: "3306",
@@ -115,8 +121,12 @@ var Engines = []Engine{
 		logFile: func(string) string { return "/var/log/mysql/error.log" }, logUser: "mysql",
 		traces: mysqlTraces,
 		// MySQL listens on every address otherwise, from its first start.
-		files: map[string]string{"/etc/mysql/conf.d/90-redlaunch.cnf": "[mysqld]\nbind-address = " + loopback + "\nmysqlx = OFF\n"},
-		data:  []string{"/var/lib/mysql", "/var/lib/mysql-files", "/var/lib/mysql-keyring", "/etc/mysql/conf.d/90-redlaunch.cnf"},
+		files: map[string]string{
+			"/etc/mysql/conf.d/90-redlaunch.cnf": "[mysqld]\nbind-address = " + loopback + "\nmysqlx = OFF\n",
+			mysqlOptionFile:                      "!includedir /etc/mysql/conf.d/\n!includedir /etc/mysql/mysql.conf.d/\n",
+		},
+		optionFile: mysqlOptionFile,
+		data:       []string{"/var/lib/mysql", "/var/lib/mysql-files", "/var/lib/mysql-keyring", "/etc/mysql/conf.d/90-redlaunch.cnf", mysqlOptionFile},
 	},
 }
 

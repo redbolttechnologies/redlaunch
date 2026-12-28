@@ -192,6 +192,11 @@ func (s *Service) installPackages(ctx context.Context, engine Engine, major stri
 			return fmt.Errorf("configure %s: %w", engine.Name, err)
 		}
 	}
+	if engine.optionFile != "" {
+		if _, err := s.config.Runner.Run(ctx, "update-alternatives", "--install", "/etc/mysql/my.cnf", "my.cnf", engine.optionFile, "1000"); err != nil {
+			return fmt.Errorf("configure %s: %w", engine.Name, err)
+		}
+	}
 	if err := s.aptInstall(ctx, engine.packages(major)...); err != nil {
 		return err
 	}
@@ -494,6 +499,9 @@ func (s *Service) purge(ctx context.Context, engine Engine, major string) error 
 		if err := os.RemoveAll(s.path(configuration)); err != nil {
 			return fmt.Errorf("delete the PostgreSQL configuration: %w", err)
 		}
+	}
+	if engine.optionFile != "" {
+		_, _ = s.config.Runner.Run(ctx, "update-alternatives", "--remove", "my.cnf", engine.optionFile)
 	}
 	var installed []string
 	for _, name := range engine.purged(major) {
