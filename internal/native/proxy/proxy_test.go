@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/store"
 	"redlaunch/internal/native/system"
 )
@@ -68,7 +69,7 @@ func newService(t *testing.T) (*Service, *fakeRunner, *store.Store) {
 	return service, runner, database
 }
 
-func install(t *testing.T, service *Service, domain string) Progress {
+func install(t *testing.T, service *Service, domain string) job.Progress {
 	t.Helper()
 	if err := service.StartInstall(t.Context(), domain); err != nil {
 		t.Fatal(err)

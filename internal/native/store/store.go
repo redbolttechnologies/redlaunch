@@ -38,6 +38,25 @@ var migrations = []string{
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		name TEXT NOT NULL
 	);`,
+	`CREATE TABLE runtimes (
+		runtime TEXT NOT NULL,
+		line TEXT NOT NULL,
+		version TEXT NOT NULL,
+		source TEXT NOT NULL,
+		previous_version TEXT NOT NULL DEFAULT '',
+		previous_source TEXT NOT NULL DEFAULT '',
+		is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+		changed_at TEXT NOT NULL,
+		PRIMARY KEY (runtime, line)
+	);
+	CREATE UNIQUE INDEX runtimes_one_default ON runtimes (runtime) WHERE is_default = 1;
+	CREATE TABLE runtime_catalogs (
+		runtime TEXT PRIMARY KEY,
+		lines TEXT NOT NULL,
+		checked_at TEXT NOT NULL,
+		attempted_at TEXT NOT NULL,
+		error TEXT NOT NULL
+	);`,
 }
 
 // Open opens the database, creating and migrating it when necessary.

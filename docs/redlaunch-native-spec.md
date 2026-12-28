@@ -1,6 +1,6 @@
 # Spec: Redlaunch Native
 
-**Status:** Accepted. Phases 0 to 2 are complete. Runtimes, applications,
+**Status:** Accepted. Phases 0 to 3 are complete. Applications,
 databases, and MCP do not exist yet. See the
 [operator guide](redlaunch-native.md) for what is available.
 
@@ -115,7 +115,7 @@ it and explains why. It does not modify the existing configuration.
 | Path | Contents |
 | --- | --- |
 | `/opt/redlaunch-native/bin` | Current and previous panel binary |
-| `/opt/redlaunch-native/runtimes/<runtime>/<version>` | Installed runtimes |
+| `/opt/redlaunch-native/runtimes/<runtime>/<line>/<version>` | Installed runtimes. `current` links to the build in use |
 | `/var/lib/redlaunch-native` | Panel database and state |
 | `/var/lib/redlaunch-native/backups` | Database backups |
 | `/srv/redlaunch/applications/<name>` | Per-application directory |
@@ -136,7 +136,17 @@ it and explains why. It does not modify the existing configuration.
   as the server default on `PATH`.
 - The panel records each runtime's exact version, source, install date, and the
   applications using it.
-- Python has no official Linux binaries, so the UI names the actual source.
+- Python has no official Linux binaries, so the UI names the actual source. The
+  build date is part of the version, because the same Python release is rebuilt
+  when a bundled library gets a fix.
+- Available lines are those the source still supports: every supported Go, .NET,
+  and Python line, long-term and newest JDK releases, and the two newest Bun
+  lines. Bun publishes no support dates, so only its newest line counts as
+  updated.
+- A new build runs once as an unprivileged user before it is activated.
+- The server default is a set of links in `/usr/local/bin`. The panel never
+  replaces a file there that it did not create.
+- .NET needs the system's ICU library, which is installed with it.
 
 ### Updates
 
@@ -147,7 +157,8 @@ it and explains why. It does not modify the existing configuration.
   current build, switched atomically, and the previous build is kept for
   rollback.
 - After a switch, the panel offers to restart affected applications.
-- A version cannot be removed while an application uses it.
+- A version cannot be removed while an application uses it. This check, the list
+  of applications using a runtime, and the restart offer arrive with phase 4.
 
 ## Applications
 
@@ -289,7 +300,7 @@ that file strictly and must keep updating.
 | 0. LXC check | Complete. Findings are included in this spec |
 | 1. Extraction | Complete. Caddyfile rendering, HTTP security checks, and shared assets are separate packages, and metrics can read cgroup counters |
 | 2. Panel shell | Complete. Installer, sign-in, Caddy, dashboard, and self-update |
-| 3. Runtimes | Install, track, update, roll back, and remove |
+| 3. Runtimes | Complete. Install, track, update, roll back, and remove |
 | 4. Applications | Services, static sites, domains, logs, SSH keys, and API tokens |
 | 5. Databases | Engines, users, backups, restore, and SQL workspace |
 | 6. MCP | Tools for the features above |

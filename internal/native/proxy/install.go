@@ -8,42 +8,16 @@ import (
 	"os"
 	"strings"
 
+	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/system"
 )
 
-// Stage is one visible installation step.
-type Stage struct {
-	Label string
-	// State is "remaining", "active", "complete", or "failed".
-	State string
-}
-
-// Progress is a snapshot of the installation.
-type Progress struct {
-	// State is "running", "complete", or "failed".
-	State  string
-	Stages []Stage
-	Err    error
-}
-
-var stageLabels = []string{
-	"Check the server",
-	"Add the Caddy package repository",
-	"Install Caddy",
-	"Apply the configuration",
-}
-
 // Progress returns the current or last installation of this process.
-func (s *Service) Progress() (Progress, bool) {
-	s.jobMu.Lock()
-	defer s.jobMu.Unlock()
-	if s.job == nil {
-		return Progress{}, false
-	}
-	snapshot := *s.job
-	snapshot.Stages = append([]Stage(nil), s.job.Stages...)
-	return snapshot, true
-}
+func (s *Service) Progress() (job.Progress, bool) { return s.jobs.Progress() }
+
+// Wait blocks until a running installation ends, so a panel restart does not
+// interrupt the package manager.
+func (s *Service) Wait(ctx context.Context) error { return s.jobs.Wait(ctx) }
 
 // StartInstall installs Caddy in the background. The installation continues
 // when the browser disconnects.
@@ -59,70 +33,19 @@ func (s *Service) StartInstall(ctx context.Context, domain string) error {
 	if installed {
 		return ErrAlreadyInstalled
 	}
-	s.jobMu.Lock()
-	defer s.jobMu.Unlock()
-	if s.job != nil && s.job.State == "running" {
-		return ErrInstallRunning
-	}
-	job := &Progress{State: "running"}
-	for _, label := range stageLabels {
-		job.Stages = append(job.Stages, Stage{Label: label, State: "remaining"})
-	}
-	done := make(chan struct{})
-	s.job, s.done = job, done
-	go func() {
-		defer close(done)
-		installCtx, cancel := context.WithTimeout(context.Background(), installTimeout)
-		defer cancel()
-		s.runInstall(installCtx, job, domain)
-	}()
-	return nil
-}
-
-// Wait blocks until a running installation ends, so a panel restart does not
-// interrupt the package manager.
-func (s *Service) Wait(ctx context.Context) error {
-	s.jobMu.Lock()
-	done := s.done
-	s.jobMu.Unlock()
-	if done == nil {
-		return nil
-	}
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (s *Service) runInstall(ctx context.Context, job *Progress, domain string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	steps := []func(context.Context) error{
-		s.checkServer,
-		s.addRepository,
-		s.installPackage,
-		func(ctx context.Context) error { return s.configure(ctx, domain) },
-	}
-	for i, step := range steps {
-		s.updateJob(func() { job.Stages[i].State = "active" })
-		if err := step(ctx); err != nil {
-			s.updateJob(func() {
-				job.Stages[i].State = "failed"
-				job.State, job.Err = "failed", err
-			})
-			return
+	locked := func(step func(context.Context) error) func(context.Context) error {
+		return func(ctx context.Context) error {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return step(ctx)
 		}
-		s.updateJob(func() { job.Stages[i].State = "complete" })
 	}
-	s.updateJob(func() { job.State = "complete" })
-}
-
-func (s *Service) updateJob(update func()) {
-	s.jobMu.Lock()
-	defer s.jobMu.Unlock()
-	update()
+	return s.jobs.Start(context.WithoutCancel(ctx), "", installTimeout, []job.Step{
+		{Label: "Check the server", Run: locked(s.checkServer)},
+		{Label: "Add the Caddy package repository", Run: locked(s.addRepository)},
+		{Label: "Install Caddy", Run: locked(s.installPackage)},
+		{Label: "Apply the configuration", Run: locked(func(ctx context.Context) error { return s.configure(ctx, domain) })},
+	})
 }
 
 // checkServer refuses an existing Caddy or a busy port. A previous attempt of

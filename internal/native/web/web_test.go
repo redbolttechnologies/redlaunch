@@ -15,7 +15,9 @@ import (
 
 	"redlaunch/internal/auth"
 	"redlaunch/internal/metrics"
+	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/proxy"
+	"redlaunch/internal/native/runtimes"
 	"redlaunch/internal/native/store"
 	"redlaunch/internal/native/update"
 	"redlaunch/internal/users"
@@ -24,15 +26,15 @@ import (
 type fakeProxy struct {
 	installed bool
 	domain    string
-	progress  *proxy.Progress
+	progress  *job.Progress
 	err       error
 }
 
 func (f *fakeProxy) Installed(context.Context) (bool, error) { return f.installed, nil }
 func (f *fakeProxy) Domain(context.Context) (string, error)  { return f.domain, nil }
-func (f *fakeProxy) Progress() (proxy.Progress, bool) {
+func (f *fakeProxy) Progress() (job.Progress, bool) {
 	if f.progress == nil {
-		return proxy.Progress{}, false
+		return job.Progress{}, false
 	}
 	return *f.progress, true
 }
@@ -41,7 +43,7 @@ func (f *fakeProxy) StartInstall(_ context.Context, domain string) error {
 		return f.err
 	}
 	f.domain = domain
-	f.progress = &proxy.Progress{State: "running", Stages: []proxy.Stage{{Label: "Install Caddy", State: "active"}}}
+	f.progress = &job.Progress{State: "running", Stages: []job.Stage{{Label: "Install Caddy", State: "active"}}}
 	return nil
 }
 func (f *fakeProxy) SetDomain(_ context.Context, domain string) error {
@@ -80,12 +82,51 @@ func (f *fakeUpdater) Progress() (update.Progress, bool, error) {
 	return *f.progress, true, nil
 }
 
+type fakeRuntimes struct {
+	calls    []string
+	err      error
+	progress *job.Progress
+}
+
+func (f *fakeRuntimes) List(context.Context) ([]runtimes.Overview, error) {
+	return []runtimes.Overview{{Runtime: runtimes.Runtime{ID: "go", Name: "Go", Source: "go.dev"},
+		Installed: []runtimes.Installed{{Line: "1.26", Version: "1.26.11", Previous: "1.26.10", Update: "1.26.12", Default: true, Support: runtimes.StatusEnded}},
+		Available: []runtimes.Line{{Name: "1.27", Version: "1.27.5"}}}}, nil
+}
+func (f *fakeRuntimes) call(name, runtime, line string) error {
+	f.calls = append(f.calls, name+" "+runtime+" "+line)
+	return f.err
+}
+func (f *fakeRuntimes) Check(context.Context) error { return f.call("check", "", "") }
+func (f *fakeRuntimes) Install(_ context.Context, runtime, line string) error {
+	return f.call("install", runtime, line)
+}
+func (f *fakeRuntimes) RollBack(_ context.Context, runtime, line string) error {
+	return f.call("rollback", runtime, line)
+}
+func (f *fakeRuntimes) SetDefault(_ context.Context, runtime, line string) error {
+	return f.call("default", runtime, line)
+}
+func (f *fakeRuntimes) ClearDefault(_ context.Context, runtime, line string) error {
+	return f.call("clear", runtime, line)
+}
+func (f *fakeRuntimes) Remove(_ context.Context, runtime, line string) error {
+	return f.call("remove", runtime, line)
+}
+func (f *fakeRuntimes) Progress() (job.Progress, bool) {
+	if f.progress == nil {
+		return job.Progress{}, false
+	}
+	return *f.progress, true
+}
+
 type browser struct {
-	updater *fakeUpdater
-	t       *testing.T
-	handler http.Handler
-	host    string
-	cookies map[string]*http.Cookie
+	runtimes *fakeRuntimes
+	updater  *fakeUpdater
+	t        *testing.T
+	handler  http.Handler
+	host     string
+	cookies  map[string]*http.Cookie
 }
 
 func newBrowser(t *testing.T, service *fakeProxy) *browser {
@@ -106,8 +147,8 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updater := &fakeUpdater{}
-	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	updater, installed := &fakeUpdater{}, &fakeRuntimes{}
+	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +156,7 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &browser{updater: updater, t: t, handler: routes, host: "localhost:8080", cookies: map[string]*http.Cookie{}}
+	return &browser{updater: updater, runtimes: installed, t: t, handler: routes, host: "localhost:8080", cookies: map[string]*http.Cookie{}}
 }
 
 func (b *browser) do(method, path string, form url.Values) *httptest.ResponseRecorder {
@@ -163,7 +204,7 @@ func TestNewRequiresAuthentication(t *testing.T) {
 
 func TestEveryPageRequiresSignIn(t *testing.T) {
 	b := newBrowser(t, &fakeProxy{installed: true})
-	for _, path := range []string{"/", "/setup", "/setup/status", "/dashboard", "/dashboard/metrics", "/settings", "/settings/update", "/settings/update/check", "/settings/update/status", "/unknown"} {
+	for _, path := range []string{"/", "/setup", "/setup/status", "/dashboard", "/dashboard/metrics", "/settings", "/settings/update", "/settings/update/check", "/settings/update/status", "/runtimes", "/runtimes/progress", "/runtimes/progress/status", "/unknown"} {
 		response := b.do(http.MethodGet, path, nil)
 		if response.Code != http.StatusSeeOther || !strings.HasPrefix(response.Header().Get("Location"), "/login") {
 			t.Errorf("%s: status %d, location %q", path, response.Code, response.Header().Get("Location"))
@@ -199,7 +240,7 @@ func TestFirstRunSetup(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-status-url="/setup/status"`) {
 		t.Fatalf("setup status = %d: %s", response.Code, response.Body)
 	}
-	service.progress = &proxy.Progress{State: "failed", Err: errors.New("<b>apt</b>")}
+	service.progress = &job.Progress{State: "failed", Err: errors.New("<b>apt</b>")}
 	if body := b.do(http.MethodGet, "/setup/status", nil).Body.String(); !strings.Contains(body, "&lt;b&gt;apt") {
 		t.Fatalf("failure is missing or not escaped: %s", body)
 	}
@@ -322,5 +363,48 @@ func TestUpdate(t *testing.T) {
 	b.updater.err = errors.New("secret detail")
 	if body := b.do(http.MethodGet, "/settings/update/check", nil).Body.String(); !strings.Contains(body, "Release information is unavailable") || strings.Contains(body, "secret detail") {
 		t.Fatalf("failed check: %s", body)
+	}
+}
+
+func TestRuntimes(t *testing.T) {
+	b := newBrowser(t, &fakeProxy{installed: true})
+	b.signIn()
+	body := b.do(http.MethodGet, "/runtimes", nil).Body.String()
+	for _, want := range []string{"1.26.11", "No longer updated", "Update available: 1.26.12", "Previous build: 1.26.10", `<option value="1.27">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "<dialog") {
+		t.Error("the removal dialog is open without a request")
+	}
+	if body := b.do(http.MethodGet, "/runtimes?remove=go&line=1.26", nil).Body.String(); !strings.Contains(body, "Remove Go 1.26</h2>") {
+		t.Error("the removal is not confirmed")
+	}
+	token := b.token("/runtimes")
+	paths := map[string]string{"/runtimes/install": "install", "/runtimes/rollback": "rollback", "/runtimes/default": "default", "/runtimes/default/clear": "clear", "/runtimes/remove": "remove"}
+	for path, name := range paths {
+		b.runtimes.calls = nil
+		form := url.Values{"runtime": {"go"}, "line": {"1.26"}}
+		if response := b.do(http.MethodPost, path, form); response.Code != http.StatusForbidden || len(b.runtimes.calls) != 0 {
+			t.Errorf("%s accepted a forged request", path)
+		}
+		form.Set("csrf_token", token)
+		if response := b.do(http.MethodPost, path, form); response.Code != http.StatusSeeOther || strings.Join(b.runtimes.calls, ",") != name+" go 1.26" {
+			t.Errorf("%s: status %d, calls %q", path, response.Code, b.runtimes.calls)
+		}
+	}
+	for err, status := range map[error]int{job.ErrRunning: 409, runtimes.ErrUnknown: 400, &runtimes.CommandExistsError{Path: "/usr/local/bin/go"}: 400, errors.New("hidden detail"): 500} {
+		b.runtimes.err = err
+		response := b.do(http.MethodPost, "/runtimes/default", url.Values{"csrf_token": {token}, "runtime": {"go"}, "line": {"1.26"}})
+		if response.Code != status || strings.Contains(response.Body.String(), "hidden detail") {
+			t.Errorf("%v: status %d", err, response.Code)
+		}
+	}
+	b.runtimes.progress = &job.Progress{Title: "Updating Go to 1.26.12", State: "failed", Err: errors.New("no space left"), Stages: []job.Stage{{Label: "Unpack", State: "failed"}}}
+	for _, path := range []string{"/runtimes/progress", "/runtimes/progress/status"} {
+		if body := b.do(http.MethodGet, path, nil).Body.String(); !strings.Contains(body, "Updating Go to 1.26.12") || !strings.Contains(body, "no space left") {
+			t.Errorf("%s lacks the failure", path)
+		}
 	}
 }

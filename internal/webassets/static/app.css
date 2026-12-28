@@ -3787,6 +3787,20 @@ h1 {
   gap: var(--space-1);
 }
 
+.runtime-install {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.runtime-install .field {
+  flex: 1 0 auto;
+}
+
+.runtime-date {
+  white-space: nowrap;
+}
+
 .application-environment-move-form {
   display: inline;
 }

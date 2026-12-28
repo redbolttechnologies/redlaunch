@@ -26,6 +26,7 @@ import (
 	"redlaunch/internal/metrics"
 	"redlaunch/internal/native/install"
 	"redlaunch/internal/native/proxy"
+	"redlaunch/internal/native/runtimes"
 	"redlaunch/internal/native/store"
 	"redlaunch/internal/native/system"
 	"redlaunch/internal/native/update"
@@ -134,12 +135,21 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	runtimeService, err := runtimes.New(ctx, database, system.Commands{}, runtime.GOARCH)
+	if err != nil {
+		return err
+	}
+	if err := runtimeService.Recover(ctx); err != nil {
+		// The panel must stay usable when leftovers cannot be removed.
+		logger.Error("clean up runtimes", "error", err)
+	}
 	handler, err := web.New(web.Config{
 		Authentication: authentication,
 		Proxy:          proxyService,
 		Metrics:        metrics.NewWithConfig(metrics.Config{Scope: metrics.ScopeVPS, CgroupRoot: "/sys/fs/cgroup"}),
 		Users:          accounts,
 		Updater:        updater,
+		Runtimes:       runtimeService,
 		Logger:         logger,
 	})
 	if err != nil {
@@ -168,6 +178,7 @@ func serve(ctx context.Context, args []string) error {
 	if err := system.NotifyReady(); err != nil {
 		return err
 	}
+	go runtimeService.CheckDaily(ctx, func(err error) { logger.Warn("check runtime releases", "error", err) })
 	select {
 	case err := <-failed:
 		return fmt.Errorf("serve HTTP: %w", err)
@@ -179,7 +190,7 @@ func serve(ctx context.Context, args []string) error {
 	// Interrupting the package manager can leave the server half configured.
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancelWait()
-	return errors.Join(shutdownErr, proxyService.Wait(waitCtx))
+	return errors.Join(shutdownErr, proxyService.Wait(waitCtx), runtimeService.Wait(waitCtx))
 }
 
 func listenAddress() (string, error) {

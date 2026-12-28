@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	"redlaunch/internal/application"
-	"redlaunch/internal/native/proxy"
+	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/update"
 	"redlaunch/internal/version"
 )
@@ -79,39 +79,39 @@ func (h *Handler) updateStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateProgress() (*progress, error) {
-	job, ok, err := h.updater.Progress()
+	current, ok, err := h.updater.Progress()
 	if err != nil || !ok {
 		return nil, err
 	}
 	download, install := "active", "remaining"
-	if job.Downloaded {
+	if current.Downloaded {
 		download, install = "complete", "active"
 	}
 	result := &progress{
-		State: "running", Title: "Updating to " + job.To,
+		State: "running", Title: "Updating to " + current.To,
 		RetryMessage: "The panel is restarting. This page reconnects automatically.",
 		Content:      ".settings-page", CloseURL: "/settings", StatusURL: "/settings/update/status",
 	}
-	switch job.State {
+	switch current.State {
 	case "running":
 	case "complete":
-		result.State, result.Title, install = "complete", "Updated to "+job.To, "complete"
+		result.State, result.Title, install = "complete", "Updated to "+current.To, "complete"
 	default:
 		result.State, result.Title = "failed", "Update failed"
-		result.Error = job.Reason
+		result.Error = current.Reason
 		switch {
-		case !job.Downloaded:
+		case !current.Downloaded:
 			download = "failed"
-			result.ErrorTitle = fmt.Sprintf("Nothing was changed. The panel still runs %s.", job.From)
-		case job.State == "rolled_back":
+			result.ErrorTitle = fmt.Sprintf("Nothing was changed. The panel still runs %s.", current.From)
+		case current.State == "rolled_back":
 			install = "failed"
-			result.ErrorTitle = fmt.Sprintf("%s did not start, so %s was restored.", job.To, job.From)
+			result.ErrorTitle = fmt.Sprintf("%s did not start, so %s was restored.", current.To, current.From)
 		default:
 			install = "failed"
-			result.ErrorTitle = fmt.Sprintf("%s did not start, and restoring %s also failed.", job.To, job.From)
+			result.ErrorTitle = fmt.Sprintf("%s did not start, and restoring %s also failed.", current.To, current.From)
 		}
 	}
-	result.Stages = []proxy.Stage{
+	result.Stages = []job.Stage{
 		{Label: "Download and verify the release", State: download},
 		{Label: "Restart with the new version", State: install},
 	}

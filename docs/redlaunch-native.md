@@ -2,7 +2,7 @@
 
 Redlaunch Native is a control panel for one Linux VPS without Docker. It is in
 development. This guide covers what works today: installation, Caddy, sign-in,
-server metrics, users, and updates. The
+server metrics, language runtimes, users, and updates. The
 [spec](redlaunch-native-spec.md) describes what is planned.
 
 > **Access to the panel is equivalent to root access.** It runs as root, because
@@ -47,6 +47,25 @@ DNS record at the server first. Caddy then serves the panel over HTTPS.
 The panel generates `/etc/caddy/Caddyfile`. Changes made to it by hand are
 overwritten.
 
+## Runtimes
+
+**Runtimes** installs Bun, the .NET SDK, JDK, Python, and Go for amd64 and arm64.
+Several versions can be installed side by side.
+
+- Every download is verified against the checksum its source publishes, and a new
+  build must run once before it is used.
+- The panel looks for new releases once a day. It installs an update only when
+  you select **Update**, stays within the same version line, and keeps the
+  replaced build so that **Roll back** works. Restart programs that were already
+  running to move them to the new build.
+- **Make default** puts a version's commands, such as `go` or `java`, on the PATH
+  through links in `/usr/local/bin`. A default Python takes precedence over the
+  system's `python3` in shells. Use a virtual environment for packages.
+- To use a version that is not the default, call it by its full path, for example
+  `/opt/redlaunch-native/runtimes/go/1.27/current/bin/go`.
+
+Each runtime takes between 100 MB and 1 GB of disk space.
+
 ## Google sign-in
 
 Password sign-in always works. To add Google sign-in, create
@@ -87,12 +106,15 @@ unset PASSWORD
 | Path | Contents |
 | --- | --- |
 | `/opt/redlaunch-native/bin` | Current and previous program |
+| `/opt/redlaunch-native/runtimes` | Installed runtimes |
 | `/var/lib/redlaunch-native` | Panel database, session key, and the copy made before the last update |
 | `/etc/redlaunch-native.env` | Optional settings |
 
 ## Uninstall
 
-This removes the panel and its data. Caddy and its last configuration stay:
+This removes the panel, its data, and all runtimes. Caddy and its last
+configuration stay. Clear the default runtimes in the panel first, or their links
+in `/usr/local/bin` remain:
 
 ```sh
 systemctl disable --now redlaunch-native redlaunch-native-update

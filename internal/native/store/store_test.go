@@ -121,3 +121,25 @@ func TestSnapshot(t *testing.T) {
 		t.Fatalf("domain = %q, %v", name, err)
 	}
 }
+
+func TestRuntimeLines(t *testing.T) {
+	database := open(t, filepath.Join(t.TempDir(), "panel.db"))
+	for _, line := range []string{"1.26", "1.27"} {
+		if err := database.SaveRuntimeLine(t.Context(), RuntimeLine{Runtime: "go", Line: line, Version: line + ".1", Source: "x"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := database.SetDefaultRuntime(t.Context(), "go", line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.SaveRuntimeLine(t.Context(), RuntimeLine{Runtime: "go", Line: "1.27", Version: "1.27.2", PreviousVersion: "1.27.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SetDefaultRuntime(t.Context(), "go", "1.99"); err == nil {
+		t.Fatal("a missing version became the default")
+	}
+	lines, err := database.RuntimeLines(t.Context())
+	if err != nil || len(lines) != 2 || lines[0].Default || !lines[1].Default || lines[1].Version != "1.27.2" || lines[1].PreviousVersion != "1.27.1" || lines[1].ChangedAt.IsZero() {
+		t.Fatalf("lines = %+v, %v", lines, err)
+	}
+}

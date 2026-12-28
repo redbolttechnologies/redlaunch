@@ -16,6 +16,7 @@ import (
 
 	"redlaunch/internal/application"
 	"redlaunch/internal/caddy"
+	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/system"
 )
 
@@ -64,8 +65,6 @@ var (
 	ErrAlreadyInstalled = errors.New("Caddy is already installed on this server")
 	// ErrPortInUse means another program occupies port 80 or 443.
 	ErrPortInUse = errors.New("port is already in use")
-	// ErrInstallRunning means an installation is already in progress.
-	ErrInstallRunning = errors.New("the installation is already running")
 	// ErrNotInstalled means the proxy has not been set up yet.
 	ErrNotInstalled = errors.New("Caddy is not installed")
 	// ErrDomainInvalid means the value cannot get a public certificate.
@@ -101,9 +100,7 @@ type Service struct {
 	// mu serializes changes to Caddy's configuration.
 	mu sync.Mutex
 
-	jobMu sync.Mutex
-	job   *Progress
-	done  chan struct{}
+	jobs job.Runner
 }
 
 // New creates the proxy service.
