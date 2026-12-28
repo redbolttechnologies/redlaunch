@@ -1,5 +1,8 @@
 # Using Redlaunch MCP
 
+> Redlaunch Native, the panel for servers without Docker, has its own
+> [MCP section](docs/redlaunch-native.md#mcp).
+
 Redlaunch MCP lets your coding assistant read Redlaunch's guides and help you
 write GitHub Actions workflows and manage server resources. You can ask for help in everyday language,
 such as “Create a workflow to run my database migrations.” MCP is the connection

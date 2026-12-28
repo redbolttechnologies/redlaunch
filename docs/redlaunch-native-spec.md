@@ -1,7 +1,6 @@
 # Spec: Redlaunch Native
 
-**Status:** Accepted. Phases 0 to 5 are complete. MCP does not
-exist yet. See the
+**Status:** Accepted. Phases 0 to 6 are complete. See the
 [operator guide](redlaunch-native.md) for what is available.
 
 Redlaunch Native is a small control panel for a single Linux VPS that does not
@@ -293,7 +292,14 @@ also loses every backup that has not been downloaded.
 MCP covers applications, environment files, domains, databases, logs, and
 installing or updating runtimes. As in Redlaunch, changes require explicit
 opt-in and secret values are never returned. Installing or removing a database
-engine and updating the panel are not available through MCP.
+engine and updating the panel are not available through MCP. Neither are SQL,
+SSH keys, API tokens, and removing a runtime.
+
+Clients connect over HTTP and are approved in the browser with OAuth. There is
+no local (stdio) mode. `/mcp/read` offers only tools that read; choosing
+`/mcp/manage` and approving it is the opt-in for changes. Environment variables
+are returned by name only. A generated database password is stored as a secret
+of an application instead of being returned.
 
 ## Self-update
 
@@ -320,7 +326,7 @@ that file strictly and must keep updating.
 | 3. Runtimes | Complete. Install, track, update, roll back, and remove |
 | 4. Applications | Complete. Services, static sites, domains, logs, SSH keys, and API tokens |
 | 5. Databases | Complete. Engines, users, backups, restore, and SQL workspace |
-| 6. MCP | Tools for the features above |
+| 6. MCP | Complete. Read-only and read-and-change connections with browser approval |
 
 Extraction in phase 1 covers what phase 2 needs. Database code is extracted at
 the start of phase 5, so its boundary is designed against a real second user.

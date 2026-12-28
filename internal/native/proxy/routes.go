@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -107,7 +108,7 @@ func (s *Service) SaveSettings(ctx context.Context, applicationID int64, setting
 	}
 	// Caddy's package does not contain a Brotli encoder.
 	if settings.Compression != nil && settings.Compression.Brotli {
-		return application.ErrInvalidProxySettings
+		return fmt.Errorf("%w: Brotli is not available", application.ErrInvalidProxySettings)
 	}
 	return s.change(ctx, func(c *configuration) error {
 		if c.settings == nil {

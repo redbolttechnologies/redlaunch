@@ -91,6 +91,11 @@ func (h *Handler) changeRuntime(w http.ResponseWriter, r *http.Request, change f
 		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
+	status, message := h.runtimeError(err)
+	h.writeRuntimes(w, r, status, page{Error: message}, "", "")
+}
+
+func (h *Handler) runtimeError(err error) (int, string) {
 	status, message := http.StatusBadRequest, ""
 	var exists *runtimes.CommandExistsError
 	var inUse *runtimes.InUseError
@@ -113,7 +118,7 @@ func (h *Handler) changeRuntime(w http.ResponseWriter, r *http.Request, change f
 		h.logger.Error("change runtime", "error", err)
 		status, message = http.StatusInternalServerError, "The change failed. Check the panel log."
 	}
-	h.writeRuntimes(w, r, status, page{Error: message}, "", "")
+	return status, message
 }
 
 func (h *Handler) runtimeProgressPage(w http.ResponseWriter, r *http.Request) {

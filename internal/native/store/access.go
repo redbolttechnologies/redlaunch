@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/oauth/oauthstore"
 )
 
 // SSHKey is the public half of a key that can sign in as an application's user.
@@ -66,10 +67,10 @@ func (s *Store) DeleteSSHKey(ctx context.Context, applicationID, id int64) error
 
 const selectTokens = `SELECT id, display_name, prefix, COALESCE(application_id, 0), scope, created_at, COALESCE(expires_at, ''), COALESCE(last_used_at, '') FROM api_tokens`
 
-// ListAPITokens returns the tokens, oldest first. Their verifiers are not
-// returned.
+// ListAPITokens returns the tokens that a user created, oldest first. Access
+// tokens of MCP connections and all verifiers are left out.
 func (s *Store) ListAPITokens(ctx context.Context) ([]application.APIToken, error) {
-	rows, err := s.db.QueryContext(ctx, selectTokens+` ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, selectTokens+` WHERE id NOT IN (SELECT access_token_id FROM oauth_grants) ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("list API tokens: %w", err)
 	}
@@ -124,17 +125,23 @@ func scanToken(row interface{ Scan(...any) error }) (application.APIToken, error
 // CreateAPIToken saves a token's description and verifier. The token itself
 // must never reach the store.
 func (s *Store) CreateAPIToken(ctx context.Context, token application.APIToken, hash []byte) (application.APIToken, error) {
+	return insertToken(ctx, s.db, token, hash)
+}
+
+func insertToken(ctx context.Context, database oauthstore.Execer, token application.APIToken, hash []byte) (application.APIToken, error) {
 	if len(hash) == 0 {
 		return application.APIToken{}, application.ErrAPITokenHashMissing
 	}
-	expiresAt := ""
-	if token.ExpiresAt != nil {
-		expiresAt = token.ExpiresAt.UTC().Format(time.RFC3339Nano)
+	optional := func(at *time.Time) any {
+		if at == nil {
+			return nil
+		}
+		return at.UTC().Format(time.RFC3339Nano)
 	}
-	result, err := s.db.ExecContext(ctx, `
-		INSERT INTO api_tokens (display_name, prefix, token_hash, application_id, scope, created_at, expires_at)
-		VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, NULLIF(?, ''))`,
-		token.DisplayName, token.Prefix, hash, token.ApplicationID, token.Scope, token.CreatedAt.UTC().Format(time.RFC3339Nano), expiresAt)
+	result, err := database.ExecContext(ctx, `
+		INSERT INTO api_tokens (display_name, prefix, token_hash, application_id, scope, created_at, expires_at, last_used_at)
+		VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?)`,
+		token.DisplayName, token.Prefix, hash, token.ApplicationID, token.Scope, token.CreatedAt.UTC().Format(time.RFC3339Nano), optional(token.ExpiresAt), optional(token.LastUsedAt))
 	if err != nil {
 		return application.APIToken{}, fmt.Errorf("create API token: %w", err)
 	}

@@ -50,6 +50,7 @@
   </section>
   {{template "settings-users" .}}
   {{template "access-tokens" .Access}}
+  {{template "settings-mcp" .MCP}}
   <section class="service-widget" aria-labelledby="updates-title">
     <header class="service-widget-header">
       <div class="service-widget-heading">
@@ -62,6 +63,7 @@
 </section>
 {{template "user-dialogs" .}}
 {{template "access-dialog" .}}
+{{template "confirmation" .}}
 {{with .Progress}}{{template "progress" .}}{{end}}
 {{template "layout-end" .}}
 {{end}}

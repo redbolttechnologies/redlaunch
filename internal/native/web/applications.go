@@ -31,6 +31,7 @@ type Applications interface {
 	DeleteVariable(ctx context.Context, name string, secret bool, key string) error
 	Sandbox(context.Context) (apps.Sandbox, error)
 	Logs(ctx context.Context, name string) ([]string, error)
+	RedactedLogs(ctx context.Context, name string) ([]string, error)
 	WriteLogs(ctx context.Context, name string, output io.Writer) error
 	SSHKeys(ctx context.Context, name string) ([]store.SSHKey, error)
 	CreateSSHKey(ctx context.Context, name, label string) (apps.NewSSHKey, error)

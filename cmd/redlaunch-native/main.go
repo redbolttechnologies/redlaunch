@@ -159,6 +159,10 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	connections, err := web.NewConnections(database)
+	if err != nil {
+		return err
+	}
 	databaseService, err := newDatabases(ctx, database)
 	if err != nil {
 		return err
@@ -172,6 +176,7 @@ func serve(ctx context.Context, args []string) error {
 		Runtimes:       runtimeService,
 		Applications:   applications,
 		Tokens:         tokens,
+		Connections:    connections,
 		Databases:      databaseService,
 		PanelAddress:   address,
 		Logger:         logger,

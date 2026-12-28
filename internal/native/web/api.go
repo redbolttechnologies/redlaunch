@@ -9,12 +9,22 @@ import (
 	"redlaunch/internal/application"
 	"redlaunch/internal/native/apps"
 	"redlaunch/internal/native/store"
+	"redlaunch/internal/oauth"
 )
 
-// isAPIRequest reports requests that authenticate with an API token. Browsers
+// isAPIRequest reports requests that authenticate with an API token or belong to
+// the sign-in of an MCP client. Browsers
 // never add the Authorization header by themselves, so the session, form token,
 // and origin checks do not apply to them.
-func isAPIRequest(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/api/") }
+func isAPIRequest(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, "/api/") || oauth.IsMachinePath(parseMCPResource, r.URL.Path)
+}
+
+// checksOwnOrigin reports the requests that must not pass the general origin
+// check, because an SSH tunnel changes the address of an MCP endpoint.
+func checksOwnOrigin(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, "/api/") || oauth.IsMCPPath(parseMCPResource, r.URL.Path)
+}
 
 // restartThroughAPI starts or restarts the application a token has access to.
 func (h *Handler) restartThroughAPI(w http.ResponseWriter, r *http.Request) {

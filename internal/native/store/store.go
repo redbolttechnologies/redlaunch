@@ -11,10 +11,13 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"redlaunch/internal/oauth/oauthstore"
 )
 
 // Store is the Redlaunch Native database.
 type Store struct {
+	*oauthstore.Store
 	db *sql.DB
 }
 
@@ -146,6 +149,52 @@ var migrations = []string{
 		last_status TEXT NOT NULL DEFAULT '',
 		last_size INTEGER NOT NULL DEFAULT 0
 	);`,
+	// SQLite cannot change the check that a scope has to pass.
+	`CREATE TABLE new_api_tokens (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		display_name TEXT NOT NULL,
+		prefix TEXT NOT NULL,
+		token_hash BLOB NOT NULL UNIQUE,
+		application_id INTEGER REFERENCES applications (id) ON DELETE CASCADE,
+		scope TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		expires_at TEXT,
+		last_used_at TEXT,
+		-- Only a server-wide token has no application.
+		CHECK ((scope IN ('manage', 'read')) = (application_id IS NULL))
+	);
+	INSERT INTO new_api_tokens SELECT id, display_name, prefix, token_hash, application_id, scope, created_at, expires_at, last_used_at FROM api_tokens;
+	DROP TABLE api_tokens;
+	ALTER TABLE new_api_tokens RENAME TO api_tokens;
+	CREATE TABLE oauth_clients (
+		client_id TEXT PRIMARY KEY,
+		display_name TEXT NOT NULL,
+		redirect_uris TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	);
+	CREATE TABLE oauth_grants (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		client_id TEXT NOT NULL REFERENCES oauth_clients (client_id) ON DELETE CASCADE,
+		display_name TEXT NOT NULL,
+		resource TEXT NOT NULL,
+		scope TEXT NOT NULL CHECK (scope IN ('manage', 'read')),
+		-- Always empty. The shared queries use it for Redlaunch.
+		application_id INTEGER CHECK (application_id IS NULL),
+		access_token_id INTEGER NOT NULL UNIQUE REFERENCES api_tokens (id) ON DELETE CASCADE,
+		refresh_token_hash BLOB NOT NULL UNIQUE,
+		previous_refresh_token_hash BLOB,
+		rotated_at TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL,
+		refresh_idle_expires_at TEXT NOT NULL,
+		absolute_expires_at TEXT NOT NULL
+	);
+	CREATE INDEX oauth_grants_by_client ON oauth_grants (client_id);
+	CREATE TABLE oauth_superseded_refresh_tokens (
+		refresh_token_hash BLOB PRIMARY KEY,
+		grant_id INTEGER NOT NULL REFERENCES oauth_grants (id) ON DELETE CASCADE,
+		superseded_at TEXT NOT NULL
+	);
+	CREATE INDEX oauth_superseded_by_grant ON oauth_superseded_refresh_tokens (grant_id);`,
 }
 
 // Open opens the database, creating and migrating it when necessary.
@@ -171,7 +220,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	store := &Store{db: db}
+	store := &Store{Store: oauthstore.New(db, insertToken), db: db}
 	if err := store.migrate(ctx); err != nil {
 		_ = db.Close()
 		return nil, err

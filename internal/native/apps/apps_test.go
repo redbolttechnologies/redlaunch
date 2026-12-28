@@ -433,6 +433,21 @@ func TestRecoverRestoresMissingParts(t *testing.T) {
 	}
 }
 
+func TestRedactedLogs(t *testing.T) {
+	f := newFixture(t)
+	f.create("shop", TypeService, Input{Command: "./x"})
+	for name, value := range map[string]string{"TOKEN": "topsecret", "LONGER": "topsecret-2", "KEY": "first line\nsecond line", "DATABASE_URL": "postgresql://shop:hunter22@127.0.0.1/shop", "SHORT": "yes"} {
+		if err := f.SetVariable(t.Context(), "shop", true, "", name, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.journal = "a topsecret b topsecret-2\nsecond line\npassword hunter22, yes\npostgresql://shop:hunter22@127.0.0.1/shop\n"
+	lines, err := f.RedactedLogs(t.Context(), "shop")
+	if want := "a [secret] b [secret]|[secret]|password [secret], yes|[secret]"; err != nil || strings.Join(lines, "|") != want {
+		t.Fatalf("lines = %q, %v", lines, err)
+	}
+}
+
 func TestLogs(t *testing.T) {
 	f := newFixture(t)
 	f.create("shop", TypeService, Input{Command: "./x"})

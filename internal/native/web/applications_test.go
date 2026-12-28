@@ -66,6 +66,9 @@ func (f *fakeApplications) Sandbox(context.Context) (apps.Sandbox, error) {
 	return apps.Sandbox{Missing: []string{"ProtectProc"}}, nil
 }
 
+func (f *fakeApplications) RedactedLogs(context.Context, string) ([]string, error) {
+	return []string{"first", "password [secret]"}, f.err
+}
 func (f *fakeApplications) SSHKeys(context.Context, string) ([]store.SSHKey, error) {
 	return []store.SSHKey{{ID: 3, Name: "<b>ci", Fingerprint: "SHA256:abc"}}, nil
 }

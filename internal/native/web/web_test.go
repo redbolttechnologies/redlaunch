@@ -183,7 +183,11 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Applications: applications, Tokens: tokens, Databases: engines, PanelAddress: "127.0.0.1:8080", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	connections, err := NewConnections(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := New(Config{Connections: connections, Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Applications: applications, Tokens: tokens, Databases: engines, PanelAddress: "127.0.0.1:8080", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

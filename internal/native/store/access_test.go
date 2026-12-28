@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -51,5 +52,68 @@ func TestDeletingAnApplicationRemovesItsAccess(t *testing.T) {
 	}
 	if tokens, err := database.ListAPITokens(ctx); err != nil || len(tokens) != 1 || tokens[0].DisplayName != "all" {
 		t.Fatalf("tokens = %+v, %v", tokens, err)
+	}
+}
+
+func TestTokensSurviveTheMCPMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.db")
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations[:6] {
+		if _, err := old.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := old.Exec(`INSERT INTO api_tokens (id, display_name, prefix, token_hash, scope, created_at, expires_at) VALUES (7, 'all', 'rlr_2', 'two', 'manage', '2026-01-02T03:04:05Z', '2027-01-02T03:04:05Z');
+		PRAGMA user_version = 6`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := open(t, path).ListAPITokens(t.Context())
+	if err != nil || len(tokens) != 1 || tokens[0].ID != 7 || tokens[0].ExpiresAt == nil || tokens[0].LastUsedAt != nil {
+		t.Fatalf("tokens = %+v, %v", tokens, err)
+	}
+}
+
+func TestMCPConnections(t *testing.T) {
+	database, ctx := open(t, filepath.Join(t.TempDir(), "panel.db")), t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := database.CreateOAuthClient(ctx, application.OAuthClient{ID: "client", Name: "Assistant", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	issue := application.OAuthGrantIssue{
+		Grant: application.OAuthGrant{ClientID: "client", DisplayName: "Assistant", Resource: "https://panel.example.com/mcp/read", Scope: application.APITokenScopeRead,
+			RefreshTokenHash: []byte("refresh"), CreatedAt: now, RefreshIdleExpiresAt: now.Add(time.Hour), AbsoluteExpiresAt: now.Add(2 * time.Hour)},
+		Access: application.APIToken{DisplayName: "Assistant", Prefix: "rlr_1", Scope: application.APITokenScopeRead, CreatedAt: now}, AccessHash: []byte("access"),
+	}
+	grant, access, err := database.CreateOAuthGrant(ctx, issue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.TouchAPITokenLastUsed(ctx, access.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	rotation := application.OAuthGrantRotation{GrantID: grant.ID, ExpectedRefreshHash: []byte("refresh"), Access: issue.Access, AccessHash: []byte("access 2"), RefreshHash: []byte("refresh 2"), RotatedAt: now, RefreshIdleExpiresAt: now.Add(time.Hour)}
+	if _, err := database.RotateOAuthGrant(ctx, rotation); err != nil {
+		t.Fatal(err)
+	}
+	connections, err := database.ListOAuthConnections(ctx)
+	if err != nil || len(connections) != 1 || connections[0].LastUsedAt == nil || !connections[0].LastUsedAt.Equal(now) {
+		t.Fatalf("connections = %+v, %v", connections, err)
+	}
+	if tokens, err := database.ListAPITokens(ctx); err != nil || len(tokens) != 0 {
+		t.Fatalf("access tokens are listed: %+v, %v", tokens, err)
+	}
+	if err := database.RevokeOAuthGrant(ctx, grant.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, hash := range []string{"access", "access 2"} {
+		if _, err := database.GetAPITokenByHash(ctx, []byte(hash)); !errors.Is(err, application.ErrAPITokenNotFound) {
+			t.Fatalf("%s token: %v", hash, err)
+		}
 	}
 }

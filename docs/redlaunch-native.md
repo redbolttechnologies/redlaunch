@@ -2,8 +2,8 @@
 
 Redlaunch Native is a control panel for one Linux VPS without Docker. It is in
 development. This guide covers what works today: installation, Caddy, sign-in,
-server metrics, applications, databases, language runtimes, users, and updates. The
-[spec](redlaunch-native-spec.md) describes what is planned.
+server metrics, applications, databases, language runtimes, users, updates, and access for coding
+assistants. The [spec](redlaunch-native-spec.md) describes the design.
 
 > **Access to the panel is equivalent to root access.** It runs as root, because
 > it installs packages and manages system services. Create accounts only for
@@ -234,6 +234,52 @@ and restores.
 4. Install the new version. Create the databases and users with the same names.
 5. Restore each database from its **Backups** tab.
 6. Replace the passwords in the applications and restart them.
+
+## MCP
+
+A coding assistant can work with the server through MCP. **Settings** shows two
+addresses:
+
+| Address | Access |
+| --- | --- |
+| `https://<panel domain>/mcp/read` | Read settings, states, logs, and progress |
+| `https://<panel domain>/mcp/manage` | Also change applications, environment files, domains, databases, and runtimes |
+
+Add one of them to the assistant. It opens the panel in your browser, where you
+sign in and approve the access:
+
+```sh
+# Claude Code: then run /mcp and choose Authenticate
+claude mcp add --transport http redlaunch https://panel.example.com/mcp/read
+
+# Codex: this starts the sign-in. To repeat it later, run
+# codex mcp login redlaunch --scopes read (or manage, to match the address)
+codex mcp add redlaunch --url https://panel.example.com/mcp/read
+```
+
+Without a panel domain, use the address of your SSH tunnel, such as
+`http://localhost:8080/mcp/read`. The tunnel must be open while the assistant
+works. A connection belongs to one address, so approve it again after you change
+the domain or the tunnel port.
+
+> **An assistant with the manage address can delete applications and databases,
+> and can run any program as an application's user.** Review its actions, or use
+> the read address.
+
+- Passwords and secret values are never returned. For environment variables,
+  including those in `vars.env`, assistants see only the names.
+- A generated database password goes directly into a secret of an application,
+  `DATABASE_URL` by default. Restart the application to use it.
+- Known secret values are replaced in application logs. A secret that the
+  application prints in another form, or a secret that was changed since, can
+  still appear. Database engine logs are returned unchanged.
+- Installing, updating, and removing a database engine, removing a runtime,
+  running SQL, and updating the panel are possible only in the panel. So are SSH
+  keys and API tokens.
+- Changes are recorded in the panel log with the tool and the client.
+
+A connection ends 90 days after its approval, or after 30 days without use. To
+end it earlier, revoke it in **Settings**.
 
 ## Google sign-in
 

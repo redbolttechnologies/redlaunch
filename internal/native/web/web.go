@@ -25,6 +25,7 @@ import (
 	"redlaunch/internal/native/runtimes"
 	"redlaunch/internal/native/store"
 	"redlaunch/internal/native/update"
+	"redlaunch/internal/oauth"
 	"redlaunch/internal/version"
 	"redlaunch/internal/webassets"
 	"redlaunch/internal/websession"
@@ -62,6 +63,7 @@ type Config struct {
 	Runtimes       Runtimes
 	Applications   Applications
 	Tokens         Tokens
+	Connections    Connections
 	Databases      Databases
 	// PanelAddress is where API requests from this server go.
 	PanelAddress string
@@ -77,6 +79,7 @@ type Handler struct {
 	runtimes     Runtimes
 	applications Applications
 	tokens       Tokens
+	connections  Connections
 	databases    Databases
 	panelAddress string
 	logger       *slog.Logger
@@ -118,6 +121,7 @@ type page struct {
 	Application     *applicationPage
 	ProxySettings   *proxySettingsPage
 	Access          *access
+	MCP             *mcpPage
 
 	Databases   *databasesPage
 	Database    *databasePage
@@ -149,8 +153,8 @@ func New(config Config) (*Handler, error) {
 	if config.Authentication == nil || !config.Authentication.Enabled() {
 		return nil, errors.New("authentication is required")
 	}
-	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Runtimes == nil || config.Applications == nil || config.Tokens == nil || config.Databases == nil || config.PanelAddress == "" || config.Logger == nil {
-		return nil, errors.New("proxy, metrics, users, updater, runtimes, applications, tokens, databases, panel address, and logger are required")
+	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Runtimes == nil || config.Applications == nil || config.Tokens == nil || config.Connections == nil || config.Databases == nil || config.PanelAddress == "" || config.Logger == nil {
+		return nil, errors.New("proxy, metrics, users, updater, runtimes, applications, tokens, MCP connections, databases, panel address, and logger are required")
 	}
 	templates, err := template.New("native").Funcs(template.FuncMap{
 		"percent":    func(value float64) string { return fmt.Sprintf("%.1f%%", max(value, 0)) },
@@ -169,7 +173,10 @@ func New(config Config) (*Handler, error) {
 	if templates, err = templates.ParseFS(databaseui.Templates, "templates/*.html"); err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)
 	}
-	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, runtimes: config.Runtimes, applications: config.Applications, tokens: config.Tokens, databases: config.Databases, panelAddress: config.PanelAddress, logger: config.Logger, templates: templates, address: localAddress()}
+	if templates, err = templates.ParseFS(oauth.Templates, "templates/*.html"); err != nil {
+		return nil, fmt.Errorf("parse shared templates: %w", err)
+	}
+	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, runtimes: config.Runtimes, applications: config.Applications, tokens: config.Tokens, connections: config.Connections, databases: config.Databases, panelAddress: config.PanelAddress, logger: config.Logger, templates: templates, address: localAddress()}
 	if h.hostname, err = os.Hostname(); err != nil {
 		h.hostname = "Unavailable"
 	}
@@ -181,7 +188,7 @@ func New(config Config) (*Handler, error) {
 
 		ExemptAuthentication: isAPIRequest,
 		ExemptCSRF:           isAPIRequest,
-		ExemptOrigin:         isAPIRequest,
+		ExemptOrigin:         checksOwnOrigin,
 
 		// The panel listens on loopback only, so a request for its public
 		// hostname came through Caddy over HTTPS. Requests through an SSH
@@ -276,6 +283,7 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("GET /database-progress/status", h.afterSetup(h.databaseStatus))
 	mux.HandleFunc("GET /settings", h.afterSetup(h.settings))
 	mux.HandleFunc("POST /settings/domain", h.afterSetup(h.saveDomain))
+	mux.HandleFunc("POST /settings/mcp/revoke", h.afterSetup(h.revokeConnection))
 	mux.HandleFunc("POST /settings/users", h.afterSetup(h.createUser))
 	mux.HandleFunc("POST /settings/users/password", h.afterSetup(h.changePassword))
 	mux.HandleFunc("POST /settings/users/delete", h.afterSetup(h.deleteUser))
@@ -283,6 +291,7 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("POST /settings/update", h.afterSetup(h.startUpdate))
 	mux.HandleFunc("GET /settings/update/check", h.afterSetup(h.checkUpdate))
 	mux.HandleFunc("GET /settings/update/status", h.afterSetup(h.updateStatus))
+	h.registerMCP(mux)
 	if err := webassets.Register(mux); err != nil {
 		return nil, fmt.Errorf("mount static files: %w", err)
 	}
@@ -408,11 +417,12 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 }
 
 var notices = map[string]string{
-	"domain":   "The panel domain was saved.",
-	"user":     "The user was created.",
-	"password": "The password was changed.",
-	"deleted":  "The user was deleted.",
-	"proxy":    "The proxy defaults were saved.",
+	"domain":     "The panel domain was saved.",
+	"user":       "The user was created.",
+	"password":   "The password was changed.",
+	"deleted":    "The user was deleted.",
+	"proxy":      "The proxy defaults were saved.",
+	"connection": "The MCP connection was revoked.",
 }
 
 func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request) {
@@ -430,7 +440,7 @@ func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request) {
 		h.writeSettings(w, r, http.StatusBadRequest, page{Domain: domain, Error: "An application already uses this domain."})
 	default:
 		h.logger.Error("save panel domain", "error", err)
-		h.writeSettings(w, r, http.StatusBadGateway, page{Domain: domain, Error: "Caddy did not accept the change. The previous configuration is still active."})
+		h.writeSettings(w, r, http.StatusBadGateway, page{Domain: domain, Error: proxyRejected})
 	}
 }
 
@@ -445,6 +455,11 @@ func (h *Handler) writeSettings(w http.ResponseWriter, r *http.Request, status i
 		h.fail(w, "read API tokens", err)
 		return
 	}
+	if data.MCP, err = h.loadMCP(r.Context()); err != nil {
+		h.fail(w, "read MCP connections", err)
+		return
+	}
+	data.Confirm = requestedRevocation(r, data.MCP.Connections)
 	h.writePage(w, r, status, "settings.html", data)
 }
 

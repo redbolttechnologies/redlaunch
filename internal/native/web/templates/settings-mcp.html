@@ -1,0 +1,40 @@
+{{define "settings-mcp"}}
+<section class="service-widget" aria-labelledby="mcp-title">
+  <header class="service-widget-header"><div class="service-widget-heading"><h2 id="mcp-title">MCP connections</h2><p>Let a coding assistant work with this server. Add one of the addresses to the assistant, then approve its sign-in here.</p></div></header>
+  <div class="service-widget-body application-form">
+    <div class="field">
+      <label for="mcp-read-url">Read only</label>
+      <textarea id="mcp-read-url" class="github-actions-technical" rows="1" readonly autocomplete="off" spellcheck="false" aria-describedby="mcp-read-help">{{.ReadURL}}</textarea>
+      <span class="field-help" id="mcp-read-help">Reads settings, states, and logs. It cannot change anything.</span>
+      <div><button class="button button-secondary" type="button" data-copy-target="mcp-read-url"><span>Copy address</span></button></div>
+    </div>
+    <div class="field">
+      <label for="mcp-manage-url">Read and change</label>
+      <textarea id="mcp-manage-url" class="github-actions-technical" rows="1" readonly autocomplete="off" spellcheck="false" aria-describedby="mcp-manage-help">{{.ManageURL}}</textarea>
+      <span class="field-help" id="mcp-manage-help">Can also change and delete applications, databases, and their data. It never receives passwords or secret values.</span>
+      <div><button class="button button-secondary" type="button" data-copy-target="mcp-manage-url"><span>Copy address</span></button></div>
+    </div>
+    {{if not .Public}}<p class="field-help">The panel has no domain, so the addresses work only through your SSH tunnel. If the tunnel uses another local port, change it in the address.</p>{{end}}
+    {{if .Connections}}
+    <div class="service-environment-table-wrap">
+      <table class="service-environment-table">
+        <caption class="sr-only">Approved MCP connections</caption>
+        <thead><tr><th scope="col">Client</th><th scope="col">Access</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {{range .Connections}}
+          <tr>
+            <th scope="row">{{.ClientName}}</th>
+            <td>{{if eq .Scope "manage"}}Read and change{{else}}Read only{{end}}</td>
+            <td>{{if .LastUsedAt}}{{.LastUsedAt.Format "2006-01-02 15:04"}} UTC{{else}}Never{{end}}</td>
+            <td>{{if .Expired}}Expired{{else}}<code>{{.ExpiresAt.Format "2006-01-02"}}</code>{{end}}</td>
+            <td class="application-environment-actions"><a class="button button-destructive" href="/settings?action=revoke-connection&amp;id={{.ID}}">Revoke<span class="sr-only"> {{.ClientName}}</span></a></td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="field-help">Client names are chosen by the client. A connection ends 90 days after its approval, or when it was not used for 30 days.</p>
+    {{else}}<p>No MCP connections have been approved.</p>{{end}}
+  </div>
+</section>
+{{end}}

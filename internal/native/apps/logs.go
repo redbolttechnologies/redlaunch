@@ -4,10 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"redlaunch/internal/native/envfile"
 )
 
 const (
@@ -40,6 +44,48 @@ func (s *Service) Logs(ctx context.Context, name string) ([]string, error) {
 	}
 	lines := strings.Split(text, "\n")
 	return lines[max(0, len(lines)-logLines):], nil
+}
+
+// RedactedLogs returns the newest log lines without the values of the
+// application's secrets. It cannot recognize a secret that the application wrote
+// in another form.
+func (s *Service) RedactedLogs(ctx context.Context, name string) ([]string, error) {
+	lines, err := s.Logs(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.config.Store.Application(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	contents, err := s.readEnvironment(a.Name, secretsFile)
+	if err != nil {
+		return nil, err
+	}
+	var values []string
+	for _, secret := range envfile.Parse(contents) {
+		// Every line of a private key is secret.
+		parts := append(strings.Split(secret.Value, "\n"), secret.Value)
+		if address, err := url.Parse(secret.Value); err == nil && address.User != nil {
+			if password, set := address.User.Password(); set {
+				parts = append(parts, password)
+			}
+		}
+		for _, part := range parts {
+			// Short values such as "yes" are common words of a log.
+			if part = strings.TrimSpace(part); len(part) >= 6 {
+				values = append(values, part)
+			}
+		}
+	}
+	// A value can contain another one.
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
+	for i := range lines {
+		for _, value := range values {
+			lines[i] = strings.ReplaceAll(lines[i], value, "[secret]")
+		}
+	}
+	return lines, nil
 }
 
 // WriteLogs copies a service's whole journal.
