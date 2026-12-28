@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -86,6 +87,10 @@ type Config struct {
 	SampleInterval time.Duration
 	CacheTTL       time.Duration
 	Scope          string
+	// CgroupRoot optionally points to a cgroup v2 directory whose counters are
+	// used for total CPU usage. Inside an LXC container /proc/stat can report
+	// the host's usage. When the counters are unavailable, procfs is used.
+	CgroupRoot string
 }
 
 // Collector reads Linux procfs and filesystem statistics for the Dashboard.
@@ -95,6 +100,7 @@ type Collector struct {
 	sampleInterval time.Duration
 	cacheTTL       time.Duration
 	scope          string
+	cgroupRoot     string
 	wait           func(context.Context, time.Duration) error
 	statfs         func(string) (filesystemStats, error)
 	now            func() time.Time
@@ -111,6 +117,15 @@ type cpuSample struct {
 	total    uint64
 	idle     uint64
 	cpuCount int
+}
+
+// cgroupSample is one reading of a cgroup's CPU counters. The zero value means
+// that no reading was available.
+type cgroupSample struct {
+	at    time.Time
+	usage time.Duration
+	// quota is the number of CPUs the cgroup may use, or zero without a limit.
+	quota float64
 }
 
 type processSample struct {
@@ -160,6 +175,7 @@ func NewWithConfig(config Config) *Collector {
 		sampleInterval: sampleInterval,
 		cacheTTL:       cacheTTL,
 		scope:          scope,
+		cgroupRoot:     config.CgroupRoot,
 		wait:           waitForContext,
 		statfs:         statFilesystem,
 		now:            time.Now,
@@ -256,8 +272,12 @@ func (c *Collector) collectFresh(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 
+	usagePercent, ok := cgroupUsagePercent(before.cgroup, after.cgroup, after.cpu.cpuCount)
+	if !ok {
+		usagePercent = cpuUsagePercent(before.cpu, after.cpu)
+	}
 	return Snapshot{
-		CPUUsagePercent: cpuUsagePercent(before.cpu, after.cpu),
+		CPUUsagePercent: usagePercent,
 		Memory:          memory,
 		Disk:            disk,
 		TopCPU:          topCPUProcesses(before, after, memory.TotalBytes),
@@ -290,13 +310,79 @@ func (c *Collector) readSample() (hostSample, error) {
 	}
 	return hostSample{
 		cpu:       cpu,
+		cgroup:    c.readCgroupCPU(),
 		processes: c.readProcesses(),
 	}, nil
 }
 
 type hostSample struct {
 	cpu       cpuSample
+	cgroup    cgroupSample
 	processes map[int]processSample
+}
+
+func (c *Collector) readCgroupCPU() cgroupSample {
+	if c.cgroupRoot == "" {
+		return cgroupSample{}
+	}
+	contents, err := os.ReadFile(filepath.Join(c.cgroupRoot, "cpu.stat"))
+	if err != nil {
+		return cgroupSample{}
+	}
+	usage, ok := parseCgroupUsage(contents)
+	if !ok {
+		return cgroupSample{}
+	}
+	sample := cgroupSample{at: c.clockNow(), usage: usage}
+	// The root cgroup of a full machine has no cpu.max file.
+	if contents, err := os.ReadFile(filepath.Join(c.cgroupRoot, "cpu.max")); err == nil {
+		sample.quota = parseCgroupQuota(contents)
+	}
+	return sample
+}
+
+func parseCgroupUsage(contents []byte) (time.Duration, bool) {
+	for _, line := range strings.Split(string(contents), "\n") {
+		value, ok := strings.CutPrefix(line, "usage_usec ")
+		if !ok {
+			continue
+		}
+		usage, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if err != nil || usage < 0 || usage > math.MaxInt64/int64(time.Microsecond) {
+			return 0, false
+		}
+		return time.Duration(usage) * time.Microsecond, true
+	}
+	return 0, false
+}
+
+// parseCgroupQuota converts "<quota> <period>" into CPUs. "max" means no limit.
+func parseCgroupQuota(contents []byte) float64 {
+	fields := strings.Fields(string(contents))
+	if len(fields) != 2 {
+		return 0
+	}
+	quota, quotaErr := strconv.ParseUint(fields[0], 10, 64)
+	period, periodErr := strconv.ParseUint(fields[1], 10, 64)
+	if quotaErr != nil || periodErr != nil || period == 0 {
+		return 0
+	}
+	return float64(quota) / float64(period)
+}
+
+// cgroupUsagePercent returns the share of the CPU time available to the cgroup
+// that it used between two samples.
+func cgroupUsagePercent(before, after cgroupSample, cpuCount int) (float64, bool) {
+	elapsed := after.at.Sub(before.at)
+	if before.at.IsZero() || after.at.IsZero() || elapsed <= 0 || after.usage < before.usage {
+		return 0, false
+	}
+	cpus := float64(max(cpuCount, 1))
+	if after.quota > 0 && after.quota < cpus {
+		cpus = after.quota
+	}
+	used := float64(after.usage-before.usage) / float64(elapsed)
+	return clampPercent(used / cpus * 100), true
 }
 
 func (c *Collector) readProcesses() map[int]processSample {
