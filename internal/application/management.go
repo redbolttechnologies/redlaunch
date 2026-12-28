@@ -54,9 +54,9 @@ func ManagementOperations() []ManagementOperation {
 		"value": str, "owner": str, "username": str, "password": str,
 		"provider": str, "version": str, "default_user": str, "tag": str, "digest": str,
 		"databases":     map[string]any{"type": "array", "items": str},
-		"configuration": managementStructSchema(reflect.TypeFor[ApplicationServiceInput]()),
-		"routing":       managementStructSchema(reflect.TypeFor[RoutingInput]()),
-		"settings":      managementStructSchema(reflect.TypeFor[ProxySettingsInput]()),
+		"configuration": StructSchema(reflect.TypeFor[ApplicationServiceInput]()),
+		"routing":       StructSchema(reflect.TypeFor[RoutingInput]()),
+		"settings":      StructSchema(reflect.TypeFor[ProxySettingsInput]()),
 		"action":        map[string]any{"type": "string", "enum": []string{"start", "stop", "restart", "run"}},
 		"parameters": map[string]any{
 			"type":                 "object",
@@ -198,7 +198,8 @@ func DecodeManagementArguments(op ManagementOperation, raw []byte) (ManagementAr
 	return args, nil
 }
 
-func managementStructSchema(t reflect.Type) map[string]any {
+// StructSchema describes the JSON form of a struct type as a JSON schema.
+func StructSchema(t reflect.Type) map[string]any {
 	switch t.Kind() {
 	case reflect.String:
 		return map[string]any{"type": "string"}
@@ -207,9 +208,9 @@ func managementStructSchema(t reflect.Type) map[string]any {
 	case reflect.Int, reflect.Int64:
 		return map[string]any{"type": "integer"}
 	case reflect.Slice:
-		return map[string]any{"type": "array", "items": managementStructSchema(t.Elem())}
+		return map[string]any{"type": "array", "items": StructSchema(t.Elem())}
 	case reflect.Ptr:
-		return managementStructSchema(t.Elem())
+		return StructSchema(t.Elem())
 	default:
 		props := map[string]any{}
 		for i := 0; i < t.NumField(); i++ {
@@ -221,7 +222,7 @@ func managementStructSchema(t reflect.Type) map[string]any {
 			if name == "-" {
 				continue
 			}
-			props[name] = managementStructSchema(f.Type)
+			props[name] = StructSchema(f.Type)
 		}
 		return map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	}

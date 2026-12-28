@@ -57,13 +57,13 @@ func (h *Handler) registerMCPRoutes(mux *http.ServeMux) {
 }
 
 func (h *Handler) mcpHTTP(endpoints oauth.Endpoints, w http.ResponseWriter, r *http.Request) {
-	plaintext, resource, ok := endpoints.Authenticate(w, r)
+	plaintext, token, ok := endpoints.Authenticate(w, r)
 	if !ok {
 		return
 	}
 	mux := http.NewServeMux()
 	h.registerMachineAPIRoutes(mux)
-	server, err := mcp.NewRemote(plaintext, resource.Scope == application.APITokenScopeManage, machineAPITransport{mux})
+	server, err := mcp.NewRemote(plaintext, token.Scope == application.APITokenScopeManage, machineAPITransport{mux})
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "MCP could not be configured.")
 		return

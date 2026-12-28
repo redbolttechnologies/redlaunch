@@ -46,10 +46,10 @@ func challenge(w http.ResponseWriter, resource application.OAuthResource, origin
 }
 
 // Authenticate checks a request to an MCP endpoint and returns its access token
-// and resource. It answers the request itself when it returns false. Cookies do
+// as sent and as stored. The token's scope is that of the endpoint. It answers the request itself when it returns false. Cookies do
 // not authenticate these endpoints.
-func (e Endpoints) Authenticate(w http.ResponseWriter, r *http.Request) (string, application.OAuthResource, bool) {
-	var none application.OAuthResource
+func (e Endpoints) Authenticate(w http.ResponseWriter, r *http.Request) (string, application.APIToken, bool) {
+	var none application.APIToken
 	resource, origin, err := e.resource(r, r.URL.Path)
 	if err != nil {
 		http.NotFound(w, r)
@@ -104,7 +104,7 @@ func (e Endpoints) Authenticate(w http.ResponseWriter, r *http.Request) (string,
 		writeMessage(w, http.StatusForbidden, "This credential does not have the required scope.")
 		return "", none, false
 	}
-	return plaintext, resource, true
+	return plaintext, token, true
 }
 
 // bearerToken extracts a Bearer credential. Anything else (missing header,
