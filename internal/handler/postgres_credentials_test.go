@@ -15,7 +15,7 @@ func postCredentials(t *testing.T, web *Handler, path string, form url.Values, c
 	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if csrf {
-		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	}
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
@@ -50,7 +50,7 @@ func TestUpdatePostgresCredentialsRejectsMismatchedPasswords(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":       {web.csrfToken},
+		"csrf_token":       {pageToken(web)},
 		"database_user":    {"shop"},
 		"new_password":     {"one"},
 		"confirm_password": {"two"},
@@ -71,7 +71,7 @@ func TestUpdatePostgresCredentialsRejectsInvalidUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":       {web.csrfToken},
+		"csrf_token":       {pageToken(web)},
 		"database_user":    {"has-hyphen"},
 		"new_password":     {"secret"},
 		"confirm_password": {"secret"},
@@ -89,7 +89,7 @@ func TestUpdatePostgresCredentialsQueuesJobAndRedirects(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":       {web.csrfToken},
+		"csrf_token":       {pageToken(web)},
 		"database_user":    {"shopowner"},
 		"new_password":     {"rotated-secret"},
 		"confirm_password": {"rotated-secret"},

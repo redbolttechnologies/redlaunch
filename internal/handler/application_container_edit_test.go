@@ -97,7 +97,7 @@ func TestUpdateApplicationContainerRedirectsToServiceDetails(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token":           {web.csrfToken},
+		"csrf_token":           {pageToken(web)},
 		"image_name":           {"web:v2"},
 		"entrypoint":           {"/usr/local/bin/start"},
 		"restart_policy":       {"always"},
@@ -112,7 +112,7 @@ func TestUpdateApplicationContainerRedirectsToServiceDetails(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/web/edit", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -163,13 +163,13 @@ func TestUpdateApplicationContainerRequiresCSRFAndValidates(t *testing.T) {
 	}
 
 	badForm := url.Values{
-		"csrf_token":     {web.csrfToken},
+		"csrf_token":     {pageToken(web)},
 		"image_name":     {"web:v2"},
 		"restart_policy": {"sometimes"},
 	}
 	badRequest := httptest.NewRequest(http.MethodPost, "/applications/7/services/web/edit", strings.NewReader(badForm.Encode()))
 	badRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	badRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	badRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	badRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(badRecorder, badRequest)
 	if badRecorder.Code != http.StatusBadRequest {

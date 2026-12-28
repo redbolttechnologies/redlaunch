@@ -123,10 +123,10 @@ func TestCreateServerSSHKeyShowsPrivateKeyOnce(t *testing.T) {
 	sshKeys.privateKey = "private-key-one-time"
 	web := newSettingsHandlerWithSSH(t, &fakeApplicationService{}, sshKeys)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "display_name": {"GHA migrator workflow access"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "display_name": {"GHA migrator workflow access"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/ssh-keys", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -176,10 +176,10 @@ func TestCreateServerSSHKeyShowsKnownHostsForCI(t *testing.T) {
 	}}
 	web := newSettingsHandlerWithSSH(t, &fakeApplicationService{}, sshKeys)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "display_name": {"CI access"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "display_name": {"CI access"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/ssh-keys", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -206,10 +206,10 @@ func TestCreateServerSSHKeyShowsKnownHostsFallback(t *testing.T) {
 	sshKeys.privateKey = "private-key-one-time"
 	web := newSettingsHandlerWithSSH(t, &fakeApplicationService{}, sshKeys)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "display_name": {"CI access"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "display_name": {"CI access"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/ssh-keys", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -232,10 +232,10 @@ func TestCreateServerSSHKeyRendersValidationError(t *testing.T) {
 	sshKeys := newFakeServerSSHKeyService()
 	web := newSettingsHandlerWithSSH(t, &fakeApplicationService{}, sshKeys)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "display_name": {"   "}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "display_name": {"   "}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/ssh-keys", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -292,10 +292,10 @@ func TestRevokeServerSSHKeyRedirects(t *testing.T) {
 	sshKeys.keys = []application.ServerSSHKey{{ID: 3, DisplayName: "old key"}}
 	web := newSettingsHandlerWithSSH(t, &fakeApplicationService{}, sshKeys)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "id": {"3"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "id": {"3"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/ssh-keys/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -317,10 +317,10 @@ func TestRevokeServerSSHKeyRendersNotFound(t *testing.T) {
 	sshKeys.revokeErr = errors.Join(sshKeys.revokeErr, application.ErrSSHKeyNotFound)
 	web := newSettingsHandlerWithSSH(t, &fakeApplicationService{}, sshKeys)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "id": {"99"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "id": {"99"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/ssh-keys/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 

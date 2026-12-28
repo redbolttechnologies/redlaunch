@@ -134,7 +134,7 @@ func postVersionForm(t *testing.T, handler http.Handler, web *Handler, path stri
 	t.Helper()
 	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	return recorder
@@ -229,7 +229,7 @@ func TestDeployServiceVersionRequiresCSRFAndValidDigest(t *testing.T) {
 	web, _ := newVersionTestHandler(t, versions)
 	handler := web.Routes()
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "digest": {"not-a-digest"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "digest": {"not-a-digest"}}
 	recorder := postVersionForm(t, handler, web, "/applications/7/services/web/versions/deploy", form)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("invalid digest POST status = %d, want 400", recorder.Code)
@@ -253,7 +253,7 @@ func TestDeployServiceVersionRunsTrackedJob(t *testing.T) {
 	handler := web.Routes()
 
 	digest := "sha256:" + strings.Repeat("b", 64)
-	form := url.Values{"csrf_token": {web.csrfToken}, "digest": {digest}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "digest": {digest}}
 	recorder := postVersionForm(t, handler, web, "/applications/7/services/web/versions/deploy", form)
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("deploy POST status = %d, want 303", recorder.Code)
@@ -327,7 +327,7 @@ func TestDeployApplicationVersionValidatesTag(t *testing.T) {
 	handler := web.Routes()
 
 	for _, tag := range []string{"", "  ", "bad tag"} {
-		form := url.Values{"csrf_token": {web.csrfToken}, "tag": {tag}}
+		form := url.Values{"csrf_token": {pageToken(web)}, "tag": {tag}}
 		recorder := postVersionForm(t, handler, web, "/applications/7/versions/deploy", form)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("deploy tag %q POST status = %d, want 400", tag, recorder.Code)
@@ -347,7 +347,7 @@ func TestDeployApplicationVersionRunsTrackedJobWithOutcomes(t *testing.T) {
 	web, _ := newVersionTestHandler(t, versions)
 	handler := web.Routes()
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "tag": {"build-1"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "tag": {"build-1"}}
 	recorder := postVersionForm(t, handler, web, "/applications/7/versions/deploy", form)
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("deploy POST status = %d, want 303", recorder.Code)
@@ -398,7 +398,7 @@ func TestDeployApplicationVersionConflictsWithDifferentTag(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "tag": {"build-2"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "tag": {"build-2"}}
 	recorder := postVersionForm(t, web.Routes(), web, "/applications/7/versions/deploy", form)
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("conflicting deploy POST status = %d, want 409", recorder.Code)

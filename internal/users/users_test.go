@@ -1,4 +1,4 @@
-package service
+package users
 
 import (
 	"errors"
@@ -16,7 +16,7 @@ func TestUserManagementAndSharedAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	users, err := NewUserService(database)
+	users, err := New(database)
 	if err != nil {
 		t.Fatal(err)
 	}

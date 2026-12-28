@@ -248,14 +248,14 @@ func TestBackupHandlersUpdateDisableRunAndRestoreWithCSRF(t *testing.T) {
 	makeRequest := func(path string, form url.Values) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 		recorder := httptest.NewRecorder()
 		web.Routes().ServeHTTP(recorder, request)
 		return recorder
 	}
 
 	update := url.Values{
-		"csrf_token":     {web.csrfToken},
+		"csrf_token":     {pageToken(web)},
 		"enabled":        {"off", "on"},
 		"schedule_type":  {"daily"},
 		"hour":           {"03"},
@@ -269,7 +269,7 @@ func TestBackupHandlersUpdateDisableRunAndRestoreWithCSRF(t *testing.T) {
 		t.Fatalf("schedule update = (%d, %q, %#v), want submitted daily schedule", backup.updatedID, backup.updatedName, backup.updatedInput)
 	}
 
-	disable := url.Values{"csrf_token": {web.csrfToken}, "enabled": {"off"}}
+	disable := url.Values{"csrf_token": {pageToken(web)}, "enabled": {"off"}}
 	if recorder := makeRequest("/applications/7/services/db/backups/schedule", disable); recorder.Code != http.StatusSeeOther || recorder.Header().Get("Location") != "/applications/7/services/db?tab=backups" {
 		t.Fatalf("schedule disable response = (%d, %q), want redirect to the backups tab", recorder.Code, recorder.Header().Get("Location"))
 	}
@@ -277,14 +277,14 @@ func TestBackupHandlersUpdateDisableRunAndRestoreWithCSRF(t *testing.T) {
 		t.Fatalf("schedule disable input = %#v, want disabled", backup.updatedInput)
 	}
 
-	if recorder := makeRequest("/applications/7/services/db/backups/run", url.Values{"csrf_token": {web.csrfToken}}); recorder.Code != http.StatusSeeOther || recorder.Header().Get("Location") != "/applications/7/services/db?tab=backups" || backup.runID != 7 || backup.runName != "db" {
+	if recorder := makeRequest("/applications/7/services/db/backups/run", url.Values{"csrf_token": {pageToken(web)}}); recorder.Code != http.StatusSeeOther || recorder.Header().Get("Location") != "/applications/7/services/db?tab=backups" || backup.runID != 7 || backup.runName != "db" {
 		t.Fatalf("run backup response = (%d, %q, %d, %q), want backups-tab redirect and service identity", recorder.Code, recorder.Header().Get("Location"), backup.runID, backup.runName)
 	}
-	restore := url.Values{"csrf_token": {web.csrfToken}, "backup_file": {"backup-20260901-030000.000000000Z.sql"}}
+	restore := url.Values{"csrf_token": {pageToken(web)}, "backup_file": {"backup-20260901-030000.000000000Z.sql"}}
 	if recorder := makeRequest("/applications/7/services/db/backups/restore", restore); recorder.Code != http.StatusSeeOther || backup.restoreFile == "" {
 		t.Fatalf("restore backup response = (%d, %q), want redirect and submitted file", recorder.Code, backup.restoreFile)
 	}
-	delete := url.Values{"csrf_token": {web.csrfToken}, "backup_file": {"backup-20260901-030000.000000000Z.sql"}}
+	delete := url.Values{"csrf_token": {pageToken(web)}, "backup_file": {"backup-20260901-030000.000000000Z.sql"}}
 	if recorder := makeRequest("/applications/7/services/db/backups/delete", delete); recorder.Code != http.StatusSeeOther || backup.deleteID != 7 || backup.deleteName != "db" || backup.deleteFile == "" {
 		t.Fatalf("delete backup response = (%d, %d, %q, %q), want redirect and submitted backup identity", recorder.Code, backup.deleteID, backup.deleteName, backup.deleteFile)
 	}
@@ -303,9 +303,9 @@ func TestBackupHandlerReportsStoppedServiceForManualBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/backups/run", strings.NewReader("csrf_token="+url.QueryEscape(web.csrfToken)))
+	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/backups/run", strings.NewReader("csrf_token="+url.QueryEscape(pageToken(web))))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusConflict {
@@ -327,10 +327,10 @@ func TestBackupHandlerReportsSchedulerUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "enabled": {"on"}, "schedule_type": {"daily"}, "hour": {"3"}, "minute": {"5"}, "retention_days": {"14"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "enabled": {"on"}, "schedule_type": {"daily"}, "hour": {"3"}, "minute": {"5"}, "retention_days": {"14"}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/backups/schedule", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusServiceUnavailable {
@@ -354,9 +354,9 @@ func TestBackupHandlerTracksBackupBeyondRequestLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/backups/run", strings.NewReader("csrf_token="+url.QueryEscape(web.csrfToken)))
+	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/backups/run", strings.NewReader("csrf_token="+url.QueryEscape(pageToken(web))))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {

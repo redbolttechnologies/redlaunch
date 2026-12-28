@@ -15,10 +15,10 @@ import (
 
 func registryPost(t *testing.T, web *Handler, path string, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	return recorder

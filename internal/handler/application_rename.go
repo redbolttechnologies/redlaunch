@@ -126,7 +126,7 @@ func (h *Handler) writeApplicationNameFragment(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(status)
 	data := pageData{ApplicationDetailsPage: &applicationDetailsPageData{
 		Application: item,
-		CSRFToken:   h.csrfTokenForRequest(r),
+		CSRFToken:   h.sessions.CurrentCSRFToken(r),
 		NameEdit:    edit,
 	}}
 	if err := h.templates.ExecuteTemplate(w, "application-name-fragment", data); err != nil {

@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
-	"redlaunch/internal/service"
 	"redlaunch/internal/store"
+	"redlaunch/internal/users"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,7 +23,7 @@ func usersTestHandler(t *testing.T) (*Handler, *store.Store, *http.Cookie, *http
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	users, err := service.NewUserService(database)
+	users, err := users.New(database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestLegacyUserCanSetEmailWithoutChangingPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	users, err := service.NewUserService(database)
+	users, err := users.New(database)
 	if err != nil {
 		t.Fatal(err)
 	}

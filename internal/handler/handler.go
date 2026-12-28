@@ -24,11 +24,11 @@ import (
 
 	"redlaunch/internal/application"
 	redlaunchauth "redlaunch/internal/auth"
-	"redlaunch/internal/httpsecurity"
 	systemmetrics "redlaunch/internal/metrics"
 	"redlaunch/internal/service"
 	"redlaunch/internal/version"
 	"redlaunch/internal/webassets"
+	"redlaunch/internal/websession"
 )
 
 //go:embed templates/*.html static/*
@@ -89,7 +89,7 @@ type Handler struct {
 	proxyActionJobs                *proxyActionJobStore
 	jobs                           *trackedJobRuntime
 	logDownloads                   chan struct{}
-	csrfToken                      string
+	sessions                       *websession.Manager
 	accessMode                     string
 	cookieSecure                   bool
 }
@@ -120,11 +120,6 @@ type authenticationService interface {
 	ValidateSession(context.Context, string) (redlaunchauth.User, bool, error)
 	CookieSecure() bool
 	SessionDuration() time.Duration
-}
-
-type authenticationRedirectService interface {
-	AuthorizationURLForRedirect(string, string) string
-	CompleteLoginForRedirect(context.Context, string, string) (redlaunchauth.User, error)
 }
 
 type applicationService interface {
@@ -407,10 +402,6 @@ func New(logger *slog.Logger, dependencies ...any) (*Handler, error) {
 	}).ParseFS(embeddedFiles, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
-	}
-	csrfToken, err := httpsecurity.NewCSRFToken()
-	if err != nil {
-		return nil, fmt.Errorf("create CSRF token: %w", err)
 	}
 	manager := setupManager(noSetupManager{})
 	applications := applicationService(noApplicationService{})
@@ -747,7 +738,7 @@ func New(logger *slog.Logger, dependencies ...any) (*Handler, error) {
 	jobs.registerCleanup(applicationVersionJobs.expire)
 	jobs.registerCleanup(proxyActionJobs.expire)
 	jobs.registerCleanup(registryMaintenanceJobs.expire)
-	return &Handler{
+	handler := &Handler{
 		templates:                      templates,
 		logger:                         logger,
 		server:                         discoverServerInfo(),
@@ -802,21 +793,25 @@ func New(logger *slog.Logger, dependencies ...any) (*Handler, error) {
 		proxyActionJobs:                proxyActionJobs,
 		jobs:                           jobs,
 		logDownloads:                   make(chan struct{}, maxConcurrentLogDownloads),
-		csrfToken:                      csrfToken,
 		accessMode:                     security.AccessMode,
 		cookieSecure:                   security.CookieSecure,
-	}, nil
+	}
+	handler.sessions, err = handler.newSessionManager()
+	if err != nil {
+		return nil, fmt.Errorf("create session manager: %w", err)
+	}
+	return handler, nil
 }
 
 // Routes returns the complete application HTTP handler.
 func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.index)
-	mux.HandleFunc("GET /login", h.login)
-	mux.HandleFunc("POST /login", h.passwordLogin)
-	mux.HandleFunc("GET /auth/google", h.googleLogin)
-	mux.HandleFunc("GET /auth/google/callback", h.googleCallback)
-	mux.HandleFunc("POST /logout", h.logout)
+	mux.HandleFunc("GET /login", h.sessions.Login)
+	mux.HandleFunc("POST /login", h.sessions.PasswordLogin)
+	mux.HandleFunc("GET /auth/google", h.sessions.GoogleLogin)
+	mux.HandleFunc("GET /auth/google/callback", h.sessions.GoogleCallback)
+	mux.HandleFunc("POST /logout", h.sessions.Logout)
 	mux.HandleFunc("POST /setup", h.setup)
 	mux.HandleFunc("GET /setup/status", h.setupStatus)
 	mux.HandleFunc("GET /applications", h.applications)
@@ -957,7 +952,7 @@ func (h *Handler) Routes() http.Handler {
 	if err := webassets.Register(mux); err != nil {
 		h.logger.Error("mount shared static files", "error", err)
 	}
-	return httpsecurity.Headers(h.withOriginCheck(h.withCSRFProtection(h.withAuthentication(mux))))
+	return h.sessions.Protect(mux)
 }
 
 func (h *Handler) index(w http.ResponseWriter, r *http.Request) {
@@ -4177,25 +4172,6 @@ func (h *Handler) writeTemplateStatus(w http.ResponseWriter, name string, data p
 	_, _ = w.Write(body.Bytes())
 }
 
-func (h *Handler) writeLoginPage(w http.ResponseWriter, status int, data loginPageData) {
-	data.LocalEnabled = h.localAuthenticationEnabled()
-	data.GoogleEnabled = h.googleAuthenticationEnabled()
-	if data.Next == "" {
-		data.Next = "/"
-	}
-
-	var body bytes.Buffer
-	if err := h.templates.ExecuteTemplate(&body, "login.html", data); err != nil {
-		h.logger.Error("render login template", "error", err)
-		http.Error(w, "The page could not be rendered.", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write(body.Bytes())
-}
-
 func userMessage(err error) string {
 	switch {
 	case errors.Is(err, application.ErrNameRequired):
@@ -5210,9 +5186,9 @@ type sidebarUserData struct {
 func (h *Handler) shellPageData(r *http.Request) pageData {
 	data := pageData{
 		Server:    h.server,
-		CSRFToken: h.csrfTokenForRequest(r),
+		CSRFToken: h.sessions.CurrentCSRFToken(r),
 	}
-	if user, ok := r.Context().Value(authenticatedUserContextKey{}).(redlaunchauth.User); ok && (user.Email != "" || user.Username != "") {
+	if user, ok := websession.User(r.Context()); ok && (user.Email != "" || user.Username != "") {
 		identity := user.Email
 		if user.Username != "" {
 			identity = user.Username
@@ -5261,16 +5237,6 @@ func userInitials(name, email string) string {
 		initials = append(initials, []rune(strings.ToUpper(string(runes[1])))...)
 	}
 	return string(initials)
-}
-
-type loginPageData struct {
-	CSRFToken      string
-	Next           string
-	Username       string
-	LocalEnabled   bool
-	GoogleEnabled  bool
-	Error          string
-	GoogleLoginURL string
 }
 
 type setupPageData struct {

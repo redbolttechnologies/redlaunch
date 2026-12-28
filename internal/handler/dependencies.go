@@ -103,7 +103,7 @@ func NewWithDependencies(logger *slog.Logger, deps Dependencies) (*Handler, erro
 	if err != nil {
 		return nil, err
 	}
-	if !deps.AllowUnauthenticatedForTests && !handler.authenticationEnabled() {
+	if !deps.AllowUnauthenticatedForTests && !handler.sessions.Enabled() {
 		return nil, errors.New("authentication service is required for production routes")
 	}
 	return handler, nil

@@ -172,11 +172,11 @@ func TestUpdateRedlaunchRequiresCSRFAndStartsJob(t *testing.T) {
 		t.Fatalf("POST /settings/update without CSRF status = %d, want %d", recorder.Code, http.StatusForbidden)
 	}
 
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	recorder = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodPost, "/settings/update", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/update status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -229,11 +229,11 @@ func TestUpdateRedlaunchRequiresConfiguredUpdater(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/settings/update", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("POST /settings/update without updater status = %d, want %d", recorder.Code, http.StatusInternalServerError)
@@ -247,11 +247,11 @@ func TestUpdateRedlaunchReportsFailureStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/settings/update", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/update status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -387,10 +387,10 @@ func TestSettingsUpdateRetryAfterHandoffUsesDurableOutcome(t *testing.T) {
 						t.Fatal("durable helper failure was not rendered")
 					}
 				}
-				form := url.Values{"csrf_token": {web.csrfToken}}
+				form := url.Values{"csrf_token": {pageToken(web)}}
 				request := httptest.NewRequest(http.MethodPost, "/settings/update", strings.NewReader(form.Encode()))
 				request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-				request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+				request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 				recorder := httptest.NewRecorder()
 				web.Routes().ServeHTTP(recorder, request)
 				if recorder.Code != http.StatusSeeOther {
@@ -474,10 +474,10 @@ func TestSettingsUpdateRecoversDeadHelperBeforeAdmission(t *testing.T) {
 			}
 			updater.reconcileState = &reconciled
 			updater.reconcileErr = outcome.err
-			form := url.Values{"csrf_token": {web.csrfToken}}
+			form := url.Values{"csrf_token": {pageToken(web)}}
 			request := httptest.NewRequest(http.MethodPost, "/settings/update", strings.NewReader(form.Encode()))
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 			recorder := httptest.NewRecorder()
 			web.Routes().ServeHTTP(recorder, request)
 			if recorder.Code != http.StatusSeeOther {

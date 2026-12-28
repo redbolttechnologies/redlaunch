@@ -1,4 +1,5 @@
-package service
+// Package users manages the accounts that may sign in.
+package users
 
 import (
 	"context"
@@ -7,7 +8,7 @@ import (
 	"redlaunch/internal/auth"
 )
 
-type UserRepository interface {
+type Repository interface {
 	ListUsers(context.Context) ([]application.UserAccount, error)
 	CreateUser(context.Context, string, string) (application.UserAccount, error)
 	ChangeUserPassword(context.Context, int64, string) error
@@ -15,18 +16,18 @@ type UserRepository interface {
 	AssignUserEmail(context.Context, int64, string) error
 }
 
-type UserService struct{ repository UserRepository }
+type Service struct{ repository Repository }
 
-func NewUserService(repository UserRepository) (*UserService, error) {
+func New(repository Repository) (*Service, error) {
 	if repository == nil {
 		return nil, errors.New("user repository is required")
 	}
-	return &UserService{repository}, nil
+	return &Service{repository}, nil
 }
-func (s *UserService) List(ctx context.Context) ([]application.UserAccount, error) {
+func (s *Service) List(ctx context.Context) ([]application.UserAccount, error) {
 	return s.repository.ListUsers(ctx)
 }
-func (s *UserService) Create(ctx context.Context, email, password string) error {
+func (s *Service) Create(ctx context.Context, email, password string) error {
 	email, err := application.ValidateEmail(email)
 	if err != nil {
 		return err
@@ -38,7 +39,7 @@ func (s *UserService) Create(ctx context.Context, email, password string) error 
 	_, err = s.repository.CreateUser(ctx, email, hash)
 	return err
 }
-func (s *UserService) ChangePassword(ctx context.Context, id int64, password string) error {
+func (s *Service) ChangePassword(ctx context.Context, id int64, password string) error {
 	if id < 1 {
 		return application.ErrUserNotFound
 	}
@@ -48,7 +49,7 @@ func (s *UserService) ChangePassword(ctx context.Context, id int64, password str
 	}
 	return s.repository.ChangeUserPassword(ctx, id, hash)
 }
-func (s *UserService) Delete(ctx context.Context, id int64) error {
+func (s *Service) Delete(ctx context.Context, id int64) error {
 	if id < 1 {
 		return application.ErrUserNotFound
 	}
@@ -70,7 +71,7 @@ func (s *UserService) Delete(ctx context.Context, id int64) error {
 	}
 	return s.repository.DeleteUser(ctx, id)
 }
-func (s *UserService) AssignEmail(ctx context.Context, id int64, email string) error {
+func (s *Service) AssignEmail(ctx context.Context, id int64, email string) error {
 	if id < 1 {
 		return application.ErrUserNotFound
 	}

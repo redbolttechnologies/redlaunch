@@ -1333,10 +1333,10 @@ func TestProxyActionsRequireCSRFAndInvokeProxyService(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			form := url.Values{"csrf_token": {web.csrfToken}}
+			form := url.Values{"csrf_token": {pageToken(web)}}
 			request := httptest.NewRequest(http.MethodPost, testCase.path, strings.NewReader(form.Encode()))
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 			recorder := httptest.NewRecorder()
 			web.Routes().ServeHTTP(recorder, request)
 			if recorder.Code != http.StatusSeeOther {
@@ -1796,13 +1796,13 @@ func TestCreateRedlaunchDomainRequiresCSRFAndRedirects(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {" Admin.Example.COM "},
 	}
 	recorder = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodPost, "/settings/domains", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/domains status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -1824,13 +1824,13 @@ func TestCreateRedlaunchDomainRendersValidationError(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"bad/<domain>"},
 	}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/settings/domains", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	web.Routes().ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusBadRequest {
@@ -1861,13 +1861,13 @@ func TestDeleteRedlaunchDomainRequiresCSRFAndRedirects(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"admin.example.com"},
 	}
 	recorder = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodPost, "/settings/domains/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/domains/delete status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -1889,13 +1889,13 @@ func TestDeleteRedlaunchDomainRendersNotFoundError(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"missing.example.com"},
 	}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/settings/domains/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	web.Routes().ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusBadRequest {
@@ -1980,8 +1980,8 @@ func TestImportDockerComposeProjectAcceptsComposeFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := newComposeImportRequest(t, web.csrfToken)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newComposeImportRequest(t, pageToken(web))
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2024,8 +2024,8 @@ func TestImportDockerComposeProjectRendersSafeValidationError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := newComposeImportRequest(t, web.csrfToken)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newComposeImportRequest(t, pageToken(web))
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2052,8 +2052,8 @@ func TestImportApplicationEnvironmentFilesAcceptsVariablesAndSecrets(t *testing.
 
 	variables := []byte("APP_NAME=Status page\n")
 	secrets := []byte("API_TOKEN=super-secret\n")
-	request := newEnvironmentImportRequest(t, web.csrfToken, variables, true, secrets, true)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportRequest(t, pageToken(web), variables, true, secrets, true)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2102,8 +2102,8 @@ func TestImportApplicationEnvironmentFilesRendersSafeValidationError(t *testing.
 		t.Fatal(err)
 	}
 
-	request := newEnvironmentImportRequestForKind(t, "secrets", web.csrfToken, []byte("APP_NAME=value\n"), true, []byte("API_TOKEN=super-secret\n"), true)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportRequestForKind(t, "secrets", pageToken(web), []byte("APP_NAME=value\n"), true, []byte("API_TOKEN=super-secret\n"), true)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2185,8 +2185,8 @@ func TestImportApplicationEnvironmentFilesAcceptsTextboxContent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := newEnvironmentImportTextboxRequest(t, "variables", web.csrfToken, "APP_NAME=from-textbox\n", true, nil, false, "", false, nil, false)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportTextboxRequest(t, "variables", pageToken(web), "APP_NAME=from-textbox\n", true, nil, false, "", false, nil, false)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2211,8 +2211,8 @@ func TestImportApplicationEnvironmentFilesPrefersTextboxOverFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := newEnvironmentImportTextboxRequest(t, "variables", web.csrfToken, "APP_NAME=edited\n", true, []byte("APP_NAME=from-file\n"), true, "", false, nil, false)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportTextboxRequest(t, "variables", pageToken(web), "APP_NAME=edited\n", true, []byte("APP_NAME=from-file\n"), true, "", false, nil, false)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2234,8 +2234,8 @@ func TestImportApplicationEnvironmentFilesFallsBackToFileWhenTextboxEmpty(t *tes
 		t.Fatal(err)
 	}
 
-	request := newEnvironmentImportTextboxRequest(t, "variables", web.csrfToken, "", true, []byte("APP_NAME=from-file\n"), true, "", false, nil, false)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportTextboxRequest(t, "variables", pageToken(web), "", true, []byte("APP_NAME=from-file\n"), true, "", false, nil, false)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2257,8 +2257,8 @@ func TestImportApplicationEnvironmentFilesEmptyTextboxClears(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := newEnvironmentImportTextboxRequest(t, "variables", web.csrfToken, "", true, nil, false, "", false, nil, false)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportTextboxRequest(t, "variables", pageToken(web), "", true, nil, false, "", false, nil, false)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2281,8 +2281,8 @@ func TestImportApplicationEnvironmentFilesPreservesVariablesContentOnError(t *te
 		t.Fatal(err)
 	}
 
-	request := newEnvironmentImportTextboxRequest(t, "variables", web.csrfToken, "APP_NAME=textbox-value\n", true, nil, false, "", false, nil, false)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportTextboxRequest(t, "variables", pageToken(web), "APP_NAME=textbox-value\n", true, nil, false, "", false, nil, false)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2304,8 +2304,8 @@ func TestImportApplicationEnvironmentFilesAcceptsSecretsTextboxContent(t *testin
 		t.Fatal(err)
 	}
 
-	request := newEnvironmentImportTextboxRequest(t, "secrets", web.csrfToken, "", false, nil, false, "API_TOKEN=from-textbox\n", true, nil, false)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportTextboxRequest(t, "secrets", pageToken(web), "", false, nil, false, "API_TOKEN=from-textbox\n", true, nil, false)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2334,8 +2334,8 @@ func TestImportApplicationEnvironmentFilesDoesNotPreserveSecretsContentOnError(t
 		t.Fatal(err)
 	}
 
-	request := newEnvironmentImportTextboxRequest(t, "secrets", web.csrfToken, "", false, nil, false, "API_TOKEN=textbox-secret\n", true, nil, false)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newEnvironmentImportTextboxRequest(t, "secrets", pageToken(web), "", false, nil, false, "API_TOKEN=textbox-secret\n", true, nil, false)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2499,10 +2499,10 @@ func TestApplicationRoutingSaveRequiresCSRFAndSupportsCreateAndEdit(t *testing.T
 		t.Fatalf("routing create without CSRF = %#v, want no create", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/domains/2/routing", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -2519,7 +2519,7 @@ func TestApplicationRoutingSaveRequiresCSRFAndSupportsCreateAndEdit(t *testing.T
 	}
 
 	editForm := url.Values{
-		"csrf_token":   {web.csrfToken},
+		"csrf_token":   {pageToken(web)},
 		"operation":    {"edit"},
 		"routing_id":   {"11"},
 		"subdomain":    {"api"},
@@ -2530,7 +2530,7 @@ func TestApplicationRoutingSaveRequiresCSRFAndSupportsCreateAndEdit(t *testing.T
 	}
 	editRequest := httptest.NewRequest(http.MethodPost, "/applications/7/domains/2/routing", strings.NewReader(editForm.Encode()))
 	editRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	editRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	editRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	editRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(editRecorder, editRequest)
 	if editRecorder.Code != http.StatusSeeOther {
@@ -2556,7 +2556,7 @@ func TestApplicationRoutingSaveRendersValidationErrorInDialog(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":   {web.csrfToken},
+		"csrf_token":   {pageToken(web)},
 		"operation":    {"add"},
 		"path":         {"register"},
 		"service":      {"frontend"},
@@ -2564,7 +2564,7 @@ func TestApplicationRoutingSaveRendersValidationErrorInDialog(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/domains/2/routing", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2603,10 +2603,10 @@ func TestApplicationRoutingDeleteRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("routing delete without CSRF = %#v, want no delete", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/domains/2/routing/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -2862,10 +2862,10 @@ func TestApplicationVariableUpdateRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("variable update without CSRF = %#v, want no update", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/variables", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -2900,10 +2900,10 @@ func TestApplicationVariableDeleteRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("variable delete without CSRF = %#v, want no delete", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/variables/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -2933,12 +2933,12 @@ func TestApplicationVariableDeleteRendersErrorInConfirmationDialog(t *testing.T)
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"APP_NAME"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/variables/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -2979,10 +2979,10 @@ func TestApplicationVariableMoveToSecretsRequiresCSRFAndRedirects(t *testing.T) 
 		t.Fatalf("variable move without CSRF = %#v, want no move", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/variables/move-to-secrets", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -3013,12 +3013,12 @@ func TestApplicationVariableMoveToSecretsRendersConflictError(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"APP_NAME"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/variables/move-to-secrets", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3056,10 +3056,10 @@ func TestApplicationSecretMoveToVariablesRequiresCSRFAndRedirects(t *testing.T) 
 		t.Fatalf("secret move without CSRF = %#v, want no move", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/secrets/move-to-variables", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -3091,12 +3091,12 @@ func TestApplicationSecretMoveToVariablesRendersConflictError(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"API_TOKEN"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/secrets/move-to-variables", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3123,14 +3123,14 @@ func TestApplicationVariableAddRequiresNameAndRedirects(t *testing.T) {
 	handler := web.Routes()
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"operation":  {"add"},
 		"name":       {"APP_TITLE"},
 		"value":      {"New title"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/variables", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -3159,14 +3159,14 @@ func TestApplicationVariableAddRendersRequiredNameError(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"operation":  {"add"},
 		"name":       {""},
 		"value":      {"New title"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/variables", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3203,14 +3203,14 @@ func TestApplicationVariableUpdateRendersValidationErrorInDialog(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token":    {web.csrfToken},
+		"csrf_token":    {pageToken(web)},
 		"original_name": {"APP_NAME"},
 		"name":          {"APP_TITLE"},
 		"value":         {"New title"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/variables", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3255,10 +3255,10 @@ func TestApplicationSecretUpdateRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("secret update without CSRF = %#v, want no update", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/secrets", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -3280,13 +3280,13 @@ func TestApplicationSecretUpdateLeavesBlankValueUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":    {web.csrfToken},
+		"csrf_token":    {pageToken(web)},
 		"original_name": {"API_TOKEN"},
 		"name":          {"API_KEY"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/secrets", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3305,14 +3305,14 @@ func TestApplicationSecretUpdateIgnoresRemovedClearControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":    {web.csrfToken},
+		"csrf_token":    {pageToken(web)},
 		"original_name": {"API_TOKEN"},
 		"name":          {"API_TOKEN"},
 		"clear_value":   {"on"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/secrets", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3429,14 +3429,14 @@ func TestApplicationSecretAddRendersPasswordDialogOnError(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"operation":  {"add"},
 		"name":       {""},
 		"value":      {"new-secret"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/secrets", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3484,10 +3484,10 @@ func TestApplicationSecretDeleteRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("secret delete without CSRF = %#v, want no delete", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/secrets/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -3522,10 +3522,10 @@ func TestApplicationDomainCreateRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("domain create without CSRF = %#v, want no create", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/domains", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -3551,12 +3551,12 @@ func TestApplicationDomainCreateRendersValidationErrorInDialog(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {""},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/domains", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3598,10 +3598,10 @@ func TestApplicationDomainDeleteRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("domain delete without CSRF = %#v, want no delete", applications)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/domains/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -3628,12 +3628,12 @@ func TestApplicationDomainDeleteRendersErrorInConfirmationDialog(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"example.com"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/domains/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -3943,10 +3943,10 @@ func TestServiceActionsRequireCSRFAndRedirect(t *testing.T) {
 				t.Fatalf("service action without CSRF = %q, want no action", action)
 			}
 
-			form := url.Values{"csrf_token": {web.csrfToken}}
+			form := url.Values{"csrf_token": {pageToken(web)}}
 			request := httptest.NewRequest(http.MethodPost, testCase.path, strings.NewReader(form.Encode()))
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, request)
 			if recorder.Code != http.StatusSeeOther {
@@ -3995,10 +3995,10 @@ func TestServiceActionsCanReturnToServiceDetails(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			form := url.Values{"csrf_token": {web.csrfToken}, "return_to": {"service-details"}}
+			form := url.Values{"csrf_token": {pageToken(web)}, "return_to": {"service-details"}}
 			request := httptest.NewRequest(http.MethodPost, testCase.path, strings.NewReader(form.Encode()))
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 			recorder := httptest.NewRecorder()
 			web.Routes().ServeHTTP(recorder, request)
 
@@ -4028,10 +4028,10 @@ func TestServiceActionFailureRendersErrorToastOnApplicationPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/start", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -4087,10 +4087,10 @@ func TestServiceActionFailureRendersErrorToastOnServiceDetailsPage(t *testing.T)
 		t.Fatal(err)
 	}
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "return_to": {"service-details"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "return_to": {"service-details"}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/start", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -4133,10 +4133,10 @@ func TestRunServiceOnceFailureRendersErrorToast(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "return_to": {"service-details"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "return_to": {"service-details"}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/migrate/run", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -4238,10 +4238,10 @@ func TestDeleteServiceRequiresCSRFAndExactConfirmation(t *testing.T) {
 		t.Fatalf("service deletion without CSRF = %q, want no deletion", applications.serviceDeleteName)
 	}
 
-	wrongConfirmation := url.Values{"csrf_token": {web.csrfToken}, "confirmation": {"DB"}}
+	wrongConfirmation := url.Values{"csrf_token": {pageToken(web)}, "confirmation": {"DB"}}
 	wrongRequest := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/delete", strings.NewReader(wrongConfirmation.Encode()))
 	wrongRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	wrongRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	wrongRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	wrongRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(wrongRecorder, wrongRequest)
 	if wrongRecorder.Code != http.StatusBadRequest {
@@ -4251,10 +4251,10 @@ func TestDeleteServiceRequiresCSRFAndExactConfirmation(t *testing.T) {
 		t.Fatalf("service deletion with wrong confirmation = %q, want no deletion", applications.serviceDeleteName)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -4323,10 +4323,10 @@ func TestDeleteServiceShowsFailedProgressStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}, "confirmation": {"db"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "confirmation": {"db"}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -4384,10 +4384,10 @@ func TestDeleteApplicationRequiresCSRFAndExactConfirmation(t *testing.T) {
 		t.Fatalf("application deletion without CSRF = %d, want no deletion", applications.applicationDeleteID)
 	}
 
-	wrongConfirmation := url.Values{"csrf_token": {web.csrfToken}, "confirmation": {"status page"}}
+	wrongConfirmation := url.Values{"csrf_token": {pageToken(web)}, "confirmation": {"status page"}}
 	wrongRequest := httptest.NewRequest(http.MethodPost, "/applications/7/delete", strings.NewReader(wrongConfirmation.Encode()))
 	wrongRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	wrongRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	wrongRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	wrongRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(wrongRecorder, wrongRequest)
 	if wrongRecorder.Code != http.StatusBadRequest {
@@ -4397,10 +4397,10 @@ func TestDeleteApplicationRequiresCSRFAndExactConfirmation(t *testing.T) {
 		t.Fatalf("application deletion with wrong confirmation = %d, want no deletion", applications.applicationDeleteID)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -4476,10 +4476,10 @@ func TestDeleteApplicationCanRetryFromDurableIntentAfterMetadataRemoval(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}, "confirmation": {"Status page"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "confirmation": {"Status page"}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -4534,10 +4534,10 @@ func TestDeleteApplicationShowsFailedProgressStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}, "confirmation": {"Status page"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "confirmation": {"Status page"}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -4664,10 +4664,10 @@ func TestCreatePostgreSQLServiceRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("CSRF error response exposed the submitted password: %s", missingToken.Body.String())
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/postgresql/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -4714,7 +4714,7 @@ func TestCreatePostgreSQLServiceShowsProgressModalWhileRunning(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token":       {web.csrfToken},
+		"csrf_token":       {pageToken(web)},
 		"service_name":     {"db"},
 		"postgres_version": {"17"},
 		"database_name":    {"status"},
@@ -4722,7 +4722,7 @@ func TestCreatePostgreSQLServiceShowsProgressModalWhileRunning(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/postgresql/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	postRecorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(postRecorder, request)
 	if postRecorder.Code != http.StatusSeeOther {
@@ -4775,7 +4775,7 @@ func TestCreatePostgreSQLServiceRendersValidationErrorWithoutPassword(t *testing
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":        {web.csrfToken},
+		"csrf_token":        {pageToken(web)},
 		"service_name":      {"bad/name"},
 		"postgres_version":  {"17"},
 		"database_name":     {"status"},
@@ -4784,7 +4784,7 @@ func TestCreatePostgreSQLServiceRendersValidationErrorWithoutPassword(t *testing
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/postgresql/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -4814,7 +4814,7 @@ func TestCreatePostgreSQLServiceRendersStartupContextAndRedactsSecrets(t *testin
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":       {web.csrfToken},
+		"csrf_token":       {pageToken(web)},
 		"service_name":     {"db"},
 		"postgres_version": {"17"},
 		"database_name":    {"status"},
@@ -4822,7 +4822,7 @@ func TestCreatePostgreSQLServiceRendersStartupContextAndRedactsSecrets(t *testin
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/postgresql/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -4941,10 +4941,10 @@ func TestCreateRedisServiceRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("CSRF error response exposed the submitted password: %s", missingToken.Body.String())
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/redis/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -4991,7 +4991,7 @@ func TestCreateRedisServiceShowsProgressModalWhileRunning(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token":      {web.csrfToken},
+		"csrf_token":      {pageToken(web)},
 		"service_name":    {"redis"},
 		"redis_version":   {"7"},
 		"port":            {"6379"},
@@ -4999,7 +4999,7 @@ func TestCreateRedisServiceShowsProgressModalWhileRunning(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/redis/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	postRecorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(postRecorder, request)
 	if postRecorder.Code != http.StatusSeeOther {
@@ -5049,7 +5049,7 @@ func TestCreateRedisServiceRendersValidationErrorWithoutPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":    {web.csrfToken},
+		"csrf_token":    {pageToken(web)},
 		"service_name":  {"bad/name"},
 		"redis_version": {"7"},
 		"port":          {"6379"},
@@ -5057,7 +5057,7 @@ func TestCreateRedisServiceRendersValidationErrorWithoutPassword(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/redis/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -5255,7 +5255,7 @@ func TestCreateApplicationContainerPassesAdvancedSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":               {web.csrfToken},
+		"csrf_token":               {pageToken(web)},
 		"service_name":             {"web"},
 		"image_name":               {"ghcr.io/example/web:v1"},
 		"use_docker_registry":      {"on"},
@@ -5277,7 +5277,7 @@ func TestCreateApplicationContainerPassesAdvancedSettings(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/application/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -5348,10 +5348,10 @@ func TestCreateApplicationContainerRequiresCSRFAndRedirects(t *testing.T) {
 		t.Fatalf("application container was created without CSRF: %#v", applications.applicationContainerInput)
 	}
 
-	form.Set("csrf_token", web.csrfToken)
+	form.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/application/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -5401,13 +5401,13 @@ func TestCreateApplicationContainerUsesLocalRegistryWhenCheckboxIsUnchecked(t *t
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":   {web.csrfToken},
+		"csrf_token":   {pageToken(web)},
 		"service_name": {"worker"},
 		"image_name":   {"worker:latest"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/application/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -5433,13 +5433,13 @@ func TestCreateApplicationContainerUsesDefaultImageWhenImageIsEmpty(t *testing.T
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":   {web.csrfToken},
+		"csrf_token":   {pageToken(web)},
 		"service_name": {"worker"},
 		"image_name":   {""},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/application/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
@@ -5462,13 +5462,13 @@ func TestCreateApplicationContainerRendersImageValidationError(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := url.Values{
-		"csrf_token":   {web.csrfToken},
+		"csrf_token":   {pageToken(web)},
 		"service_name": {"web"},
 		"image_name":   {"bad/name with spaces"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/application/new", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -5523,11 +5523,11 @@ func TestCreateApplicationRequiresCSRFAndPersistsFormFields(t *testing.T) {
 	form := url.Values{
 		"name":        {"Status page"},
 		"folder_name": {"status-page"},
-		"csrf_token":  {web.csrfToken},
+		"csrf_token":  {pageToken(web)},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
@@ -5551,11 +5551,11 @@ func TestCreateApplicationRendersValidationErrorInOpenModal(t *testing.T) {
 	form := url.Values{
 		"name":        {"Status page"},
 		"folder_name": {"../outside"},
-		"csrf_token":  {web.csrfToken},
+		"csrf_token":  {pageToken(web)},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/applications", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -5894,11 +5894,11 @@ func TestLogoutExpiresSessionCookieAndRedirectsToLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "/logout", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "signed-session"})
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6035,13 +6035,13 @@ func TestSetupAcceptsSelectedCoreServices(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"proxy":      {"on"},
 		"registry":   {"on"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6069,10 +6069,10 @@ func TestSetupStatusReportsFailureStageAndDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "proxy": {"on"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "proxy": {"on"}}
 	request := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	postRecorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(postRecorder, request)
 	if postRecorder.Code != http.StatusSeeOther {
@@ -6164,7 +6164,7 @@ func TestSetupRendersFreshFormForExpiredCSRFToken(t *testing.T) {
 	form := url.Values{"csrf_token": {"expired-token"}, "proxy": {"on"}}
 	request := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6246,11 +6246,11 @@ func TestStateChangingRequestRejectsCrossOriginRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "http://manager.example/setup", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "http://evil.example")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6268,11 +6268,11 @@ func TestStateChangingRequestRejectsMalformedReferer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "http://manager.example/setup", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Referer", "not-an-origin")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6293,12 +6293,12 @@ func TestStateChangingRequestAllowsHTTPSOriginBehindTLSTerminatingProxy(t *testi
 	// The bundled Caddy proxy terminates TLS and forwards to the manager over
 	// plain HTTP with the public Host preserved. The browser sends an https
 	// Origin while the app sees an http request.
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "http://redlaunch.example.com/setup", strings.NewReader(form.Encode()))
 	request.Host = "redlaunch.example.com"
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "https://redlaunch.example.com")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6313,12 +6313,12 @@ func TestStateChangingRequestAllowsHTTPSRefererBehindTLSTerminatingProxy(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "http://redlaunch.example.com/setup", strings.NewReader(form.Encode()))
 	request.Host = "redlaunch.example.com"
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Referer", "https://redlaunch.example.com/settings")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6333,12 +6333,12 @@ func TestStateChangingRequestStillRejectsCrossHostHTTPSOriginBehindProxy(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "http://redlaunch.example.com/setup", strings.NewReader(form.Encode()))
 	request.Host = "redlaunch.example.com"
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "https://evil.example")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6356,12 +6356,12 @@ func TestStateChangingRequestRejectsPortMismatchAcrossSchemeUpgrade(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "http://redlaunch.example.com:8080/setup", strings.NewReader(form.Encode()))
 	request.Host = "redlaunch.example.com:8080"
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "https://redlaunch.example.com")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -6376,12 +6376,12 @@ func TestStateChangingRequestRejectsHTTPOriginForHTTPSRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "https://manager.example/setup", strings.NewReader(form.Encode()))
 	request.Host = "manager.example"
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "http://manager.example")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
+	"redlaunch/internal/websession"
 	"strconv"
 )
 
@@ -70,8 +71,8 @@ func (h *Handler) mutateUser(w http.ResponseWriter, r *http.Request, action stri
 	if err == nil {
 		// Password/email changes and deletion revoke this account's sessions. Let
 		// middleware require a fresh sign-in if the current user was affected.
-		if current, ok := r.Context().Value(authenticatedUserContextKey{}).(auth.User); ok && current.AccountID == id && action != "create" {
-			h.expireSessionCookie(w, r)
+		if current, ok := websession.User(r.Context()); ok && current.AccountID == id && action != "create" {
+			h.sessions.ExpireSession(w, r)
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}

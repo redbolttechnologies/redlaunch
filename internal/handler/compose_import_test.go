@@ -84,8 +84,8 @@ func TestComposeImportPreviewListsResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	contents := "services:\n  web:\n    image: nginx:1.27\n  db:\n    image: postgres:17\n"
-	request := newComposePreviewRequest(t, web.csrfToken, contents)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newComposePreviewRequest(t, pageToken(web), contents)
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -139,8 +139,8 @@ func TestComposeImportPreviewRendersPolicyErrorWithSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := newComposePreviewRequest(t, web.csrfToken, "services:\n  web:\n    image: nginx:1.27\n")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newComposePreviewRequest(t, pageToken(web), "services:\n  web:\n    image: nginx:1.27\n")
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -162,8 +162,8 @@ func TestImportDockerComposeProjectWithSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := newSelectiveComposeImportRequest(t, web.csrfToken)
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request := newSelectiveComposeImportRequest(t, pageToken(web))
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 

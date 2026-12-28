@@ -15,6 +15,7 @@ import (
 	"redlaunch/internal/httpsecurity"
 	"redlaunch/internal/service"
 	"redlaunch/internal/store"
+	"redlaunch/internal/users"
 )
 
 const (
@@ -39,7 +40,7 @@ func newOAuthHandlerFixture(t *testing.T) oauthHandlerFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	users, err := service.NewUserService(database)
+	users, err := users.New(database)
 	if err != nil {
 		t.Fatal(err)
 	}

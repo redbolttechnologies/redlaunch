@@ -195,7 +195,7 @@ func TestAPIRunWithoutSessionOrCSRFReachesBearerAuth(t *testing.T) {
 	}
 
 	browserRequest := httptest.NewRequest(http.MethodPost, "/applications/7/services/migrate/run", nil)
-	browserRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	browserRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	browserRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(browserRecorder, browserRequest)
 	if browserRecorder.Code != http.StatusSeeOther {

@@ -135,7 +135,7 @@ func (h *Handler) writeDashboardMetrics(w http.ResponseWriter, r *http.Request, 
 	w.Header().Set("Cache-Control", "no-store")
 	h.writeTemplateStatus(w, "dashboard-metrics.html", pageData{
 		DashboardPage: &data,
-		CSRFToken:     h.csrfTokenForRequest(r),
+		CSRFToken:     h.sessions.CurrentCSRFToken(r),
 	}, status)
 }
 

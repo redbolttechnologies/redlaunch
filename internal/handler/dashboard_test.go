@@ -63,14 +63,14 @@ func TestDashboardPruneRequiresCSRFAndConfirmation(t *testing.T) {
 			}
 			form := url.Values{}
 			if tc.csrf {
-				form.Set("csrf_token", web.csrfToken)
+				form.Set("csrf_token", pageToken(web))
 			}
 			if tc.confirm {
 				form.Set("confirmation", "prune")
 			}
 			request := httptest.NewRequest(http.MethodPost, "/dashboard/images/prune", strings.NewReader(form.Encode()))
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 			recorder := httptest.NewRecorder()
 			web.Routes().ServeHTTP(recorder, request)
 			if recorder.Code != tc.want {
@@ -104,10 +104,10 @@ func TestDashboardPruneErrorDoesNotExposeInfrastructureDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}, "confirmation": {"prune"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "confirmation": {"prune"}}
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/images/prune", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if strings.Contains(recorder.Body.String(), "private secret") || !strings.Contains(recorder.Body.String(), "could not be pruned") {

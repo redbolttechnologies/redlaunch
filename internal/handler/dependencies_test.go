@@ -84,7 +84,7 @@ func TestNewWithDependenciesProductionAuth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewWithDependencies() error = %v", err)
 	}
-	if !handler.authenticationEnabled() {
+	if !handler.sessions.Enabled() {
 		t.Fatal("authenticationEnabled() = false, want production authentication")
 	}
 }

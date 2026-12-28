@@ -558,10 +558,10 @@ func newDatabasesTabsFixture() *fakeManagedDatabases {
 }
 
 func databasesPostWithCSRF(h *Handler, target string, form url.Values) *httptest.ResponseRecorder {
-	form.Set("csrf_token", h.csrfToken)
+	form.Set("csrf_token", pageToken(h))
 	req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: h.csrfToken})
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(h)})
 	rr := httptest.NewRecorder()
 	h.Routes().ServeHTTP(rr, req)
 	return rr

@@ -12,6 +12,7 @@ import (
 
 	"redlaunch/internal/application"
 	"redlaunch/internal/httpsecurity"
+	"redlaunch/internal/websession"
 )
 
 // oauthService is the authorization server behind the /oauth endpoints and
@@ -45,7 +46,7 @@ func isOAuthMachinePath(path string) bool {
 // oauthAuthorizationEnabled gates the browser authorization pages. They must
 // never run without a signed-in owner, so they require authentication.
 func (h *Handler) oauthAuthorizationEnabled() bool {
-	return h.oauth != nil && h.authenticationEnabled()
+	return h.oauth != nil && h.sessions.Enabled()
 }
 
 // oauthMetadata publishes the authorization server metadata (RFC 8414).
@@ -239,7 +240,7 @@ func (h *Handler) oauthOrigin(r *http.Request) (string, error) {
 		}
 		return scheme + "://" + host, nil
 	}
-	if h.requestScheme(r) != "https" || h.redlaunchDomains == nil {
+	if h.sessions.RequestScheme(r) != "https" || h.redlaunchDomains == nil {
 		return "", errors.New("request host must be HTTPS")
 	}
 	domains, err := h.redlaunchDomains.ListRedlaunchDomains(r.Context())
@@ -248,7 +249,7 @@ func (h *Handler) oauthOrigin(r *http.Request) (string, error) {
 	}
 	for _, domain := range domains {
 		name, err := application.ValidateDomainName(domain.Name)
-		if err == nil && requestUsesPublicHost(r, name) {
+		if err == nil && websession.RequestUsesPublicHost(r, name) {
 			return "https://" + name, nil
 		}
 	}

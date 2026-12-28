@@ -13,10 +13,10 @@ import (
 )
 
 func runParametersForm(web *Handler, values url.Values) *http.Request {
-	values.Set("csrf_token", web.csrfToken)
+	values.Set("csrf_token", pageToken(web))
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/migrate/run-with-parameters", strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	return request
 }
 

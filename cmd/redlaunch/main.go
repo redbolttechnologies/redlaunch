@@ -27,6 +27,7 @@ import (
 	"redlaunch/internal/service"
 	"redlaunch/internal/store"
 	"redlaunch/internal/systemd"
+	"redlaunch/internal/users"
 	"redlaunch/internal/version"
 )
 
@@ -300,7 +301,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("create authentication service: %w", err)
 	}
 
-	users, err := service.NewUserService(database)
+	users, err := users.New(database)
 	if err != nil {
 		return err
 	}

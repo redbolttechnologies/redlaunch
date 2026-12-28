@@ -31,13 +31,13 @@ func TestCloneApplicationRedirectsToNewApplication(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token":       {web.csrfToken},
+		"csrf_token":       {pageToken(web)},
 		"name":             {"Shop dev"},
 		"folder_name":      {"shop-dev"},
 		"copy_extra_files": {"on"},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newCloneRequest(web.csrfToken, form))
+	web.Routes().ServeHTTP(recorder, newCloneRequest(pageToken(web), form))
 
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("POST /applications/7/clone status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -83,12 +83,12 @@ func TestCloneApplicationRendersSafeValidationError(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token":  {web.csrfToken},
+		"csrf_token":  {pageToken(web)},
 		"name":        {"Shop <dev>"},
 		"folder_name": {"shop-dev"},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newCloneRequest(web.csrfToken, form))
+	web.Routes().ServeHTTP(recorder, newCloneRequest(pageToken(web), form))
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("POST duplicate clone status = %d, want %d", recorder.Code, http.StatusBadRequest)
@@ -115,12 +115,12 @@ func TestCloneApplicationReturnsNotFoundForMissingSource(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token":  {web.csrfToken},
+		"csrf_token":  {pageToken(web)},
 		"name":        {"Shop dev"},
 		"folder_name": {"shop-dev"},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newCloneRequest(web.csrfToken, form))
+	web.Routes().ServeHTTP(recorder, newCloneRequest(pageToken(web), form))
 
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("POST clone of missing application status = %d, want %d", recorder.Code, http.StatusNotFound)

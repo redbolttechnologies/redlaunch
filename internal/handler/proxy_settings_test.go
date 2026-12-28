@@ -75,10 +75,10 @@ func TestProxySettingsPagesAndSave(t *testing.T) {
 	if wRedirect.Code != http.StatusSeeOther || wRedirect.Header().Get("Location") != "/applications/7?tab=proxy" {
 		t.Fatalf("legacy page did not redirect to tab: %d %s", wRedirect.Code, wRedirect.Header().Get("Location"))
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}, "cache_enabled": {"on"}, "cache_control": {"private, no-store"}, "body_enabled": {"on"}, "body_bytes": {"1024"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "cache_enabled": {"on"}, "cache_control": {"private, no-store"}, "body_enabled": {"on"}, "body_bytes": {"1024"}}
 	req := httptest.NewRequest("POST", "/applications/7/proxy-settings", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	w := httptest.NewRecorder()
 	web.Routes().ServeHTTP(w, req)
 	location, err := url.Parse(w.Header().Get("Location"))
@@ -117,11 +117,11 @@ func TestProxySettingsRejectInvalidAndCSRF(t *testing.T) {
 	}{{false, "1024", 403}, {true, "-1", 400}, {true, "not a number", 400}} {
 		form := url.Values{"body_enabled": {"on"}, "body_bytes": {tc.value}}
 		if tc.csrf {
-			form.Set("csrf_token", web.csrfToken)
+			form.Set("csrf_token", pageToken(web))
 		}
 		req := httptest.NewRequest("POST", "/proxy/settings", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 		w := httptest.NewRecorder()
 		web.Routes().ServeHTTP(w, req)
 		if w.Code != tc.status || fake.saved != 0 {
@@ -146,11 +146,11 @@ func TestProxySettingsSaveRunsInBackgroundAndReportsFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer close(gate)
-	form := url.Values{"csrf_token": {web.csrfToken}, "cache_enabled": {"on"}, "cache_control": {"no-store"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "cache_enabled": {"on"}, "cache_control": {"no-store"}}
 	submit := func() *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "/proxy/settings", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 		w := httptest.NewRecorder()
 		web.Routes().ServeHTTP(w, req)
 		return w
@@ -205,10 +205,10 @@ func TestApplicationProxyTabOrderAndValidation(t *testing.T) {
 	if !strings.Contains(body, `id="proxy-tab" type="button" role="tab" aria-controls="proxy-panel" aria-selected="true"`) || !strings.Contains(body, `action="/applications/7/proxy-settings"`) {
 		t.Fatal("Proxy tab or form is not active")
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}, "body_enabled": {"on"}, "body_bytes": {"invalid"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "body_enabled": {"on"}, "body_bytes": {"invalid"}}
 	req := httptest.NewRequest("POST", "/applications/7/proxy-settings", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	w = httptest.NewRecorder()
 	web.Routes().ServeHTTP(w, req)
 	if w.Code != 400 || !strings.Contains(w.Body.String(), `data-application-initial-tab="proxy"`) || !strings.Contains(w.Body.String(), `value="invalid"`) || !strings.Contains(w.Body.String(), "Invalid proxy settings") || fake.saved != 0 {

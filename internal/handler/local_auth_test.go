@@ -93,7 +93,7 @@ func TestLocalLoginHTTPAndLogout(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.AddCookie(session)
-	user, valid, err := web.currentSessionUser(request)
+	user, valid, err := web.sessions.CurrentUser(request)
 	if err != nil || !valid || user.Email != "admin@example.com" || user.Username != "" {
 		t.Fatal("local session identity invalid", err)
 	}

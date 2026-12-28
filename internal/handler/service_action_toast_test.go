@@ -22,10 +22,10 @@ func TestServiceActionToastAppearsImmediatelyOnApplicationPage(t *testing.T) {
 	}
 	handler := web.Routes()
 
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	post := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/start", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	postRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(postRecorder, post)
 	if postRecorder.Code != http.StatusSeeOther {
@@ -65,10 +65,10 @@ func TestServiceActionConflictingOperationReturnsConflict(t *testing.T) {
 	if _, _, err := web.serviceActionJobs.createUnique(7, "db", "start"); err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/stop", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusConflict {
@@ -84,10 +84,10 @@ func TestProxyActionToastLifecycle(t *testing.T) {
 	}
 	handler := web.Routes()
 
-	form := url.Values{"csrf_token": {web.csrfToken}}
+	form := url.Values{"csrf_token": {pageToken(web)}}
 	post := httptest.NewRequest(http.MethodPost, "/proxy/restart", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	postRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(postRecorder, post)
 	if postRecorder.Code != http.StatusSeeOther {

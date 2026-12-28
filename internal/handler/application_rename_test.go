@@ -34,11 +34,11 @@ func TestRenameApplicationSwapsTitleFragment(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"Shop front"},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newRenameRequest(web.csrfToken, form, true))
+	web.Routes().ServeHTTP(recorder, newRenameRequest(pageToken(web), form, true))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("POST /applications/7/rename status = %d, want %d", recorder.Code, http.StatusOK)
@@ -82,11 +82,11 @@ func TestRenameApplicationRedirectsWithoutHTMX(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"Shop front"},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newRenameRequest(web.csrfToken, form, false))
+	web.Routes().ServeHTTP(recorder, newRenameRequest(pageToken(web), form, false))
 
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("POST /applications/7/rename status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -126,11 +126,11 @@ func TestRenameApplicationRendersInlineValidationError(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"Blog"},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newRenameRequest(web.csrfToken, form, true))
+	web.Routes().ServeHTTP(recorder, newRenameRequest(pageToken(web), form, true))
 
 	if recorder.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("POST duplicate rename status = %d, want %d", recorder.Code, http.StatusUnprocessableEntity)
@@ -165,11 +165,11 @@ func TestRenameApplicationEscapesFragmentName(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"<b>Bold</b>"},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newRenameRequest(web.csrfToken, form, true))
+	web.Routes().ServeHTTP(recorder, newRenameRequest(pageToken(web), form, true))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("POST /applications/7/rename status = %d, want %d", recorder.Code, http.StatusOK)
@@ -191,11 +191,11 @@ func TestRenameApplicationReturnsNotFoundForMissingApplication(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {"Shop front"},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newRenameRequest(web.csrfToken, form, true))
+	web.Routes().ServeHTTP(recorder, newRenameRequest(pageToken(web), form, true))
 
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("POST rename of missing application status = %d, want %d", recorder.Code, http.StatusNotFound)
@@ -209,9 +209,9 @@ func TestRenameApplicationRejectsInvalidID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := httptest.NewRequest(http.MethodPost, "/applications/0/rename", strings.NewReader(url.Values{"csrf_token": {web.csrfToken}}.Encode()))
+	request := httptest.NewRequest(http.MethodPost, "/applications/0/rename", strings.NewReader(url.Values{"csrf_token": {pageToken(web)}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -231,11 +231,11 @@ func TestRenameApplicationFallbackRendersFullPageError(t *testing.T) {
 	}
 
 	form := url.Values{
-		"csrf_token": {web.csrfToken},
+		"csrf_token": {pageToken(web)},
 		"name":       {strings.Repeat("n", application.MaxNameLength+1)},
 	}
 	recorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(recorder, newRenameRequest(web.csrfToken, form, false))
+	web.Routes().ServeHTTP(recorder, newRenameRequest(pageToken(web), form, false))
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("POST rename fallback status = %d, want %d", recorder.Code, http.StatusBadRequest)

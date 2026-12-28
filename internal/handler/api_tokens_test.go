@@ -100,10 +100,10 @@ func TestCreateAPITokenShowsPlaintextOnce(t *testing.T) {
 	}
 	web := newSettingsHandlerWithAPITokens(t, applications, tokens)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "display_name": {"talenthunt migrate via GHA"}, "application_id": {"7"}, "expires": {"90"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "display_name": {"talenthunt migrate via GHA"}, "application_id": {"7"}, "expires": {"90"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/api-tokens", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -147,10 +147,10 @@ func TestCreateAPITokenRendersValidationError(t *testing.T) {
 	}
 	web := newSettingsHandlerWithAPITokens(t, applications, tokens)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "display_name": {""}, "application_id": {"7"}, "expires": {"90"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "display_name": {""}, "application_id": {"7"}, "expires": {"90"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/api-tokens", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -176,13 +176,13 @@ func TestCreateAPITokenRejectsUnknownApplication(t *testing.T) {
 	web := newSettingsHandlerWithAPITokens(t, applications, tokens)
 
 	for _, form := range []url.Values{
-		{"csrf_token": {web.csrfToken}, "display_name": {"job"}, "application_id": {""}, "expires": {"90"}},
-		{"csrf_token": {web.csrfToken}, "display_name": {"job"}, "application_id": {"abc"}, "expires": {"90"}},
-		{"csrf_token": {web.csrfToken}, "display_name": {"job"}, "application_id": {"7"}, "expires": {"13"}},
+		{"csrf_token": {pageToken(web)}, "display_name": {"job"}, "application_id": {""}, "expires": {"90"}},
+		{"csrf_token": {pageToken(web)}, "display_name": {"job"}, "application_id": {"abc"}, "expires": {"90"}},
+		{"csrf_token": {pageToken(web)}, "display_name": {"job"}, "application_id": {"7"}, "expires": {"13"}},
 	} {
 		request := httptest.NewRequest(http.MethodPost, "/settings/api-tokens", strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 		recorder := httptest.NewRecorder()
 		web.Routes().ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusBadRequest {
@@ -210,10 +210,10 @@ func TestRevokeAPITokenRedirects(t *testing.T) {
 	tokens.tokens = []application.APIToken{{ID: 3, DisplayName: "old token"}}
 	web := newSettingsHandlerWithAPITokens(t, &fakeApplicationService{}, tokens)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "id": {"3"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "id": {"3"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/api-tokens/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -233,10 +233,10 @@ func TestRevokeAPITokenRendersNotFound(t *testing.T) {
 	tokens.revokeErr = errors.Join(errors.New("wrapped"), application.ErrAPITokenNotFound)
 	web := newSettingsHandlerWithAPITokens(t, &fakeApplicationService{}, tokens)
 
-	form := url.Values{"csrf_token": {web.csrfToken}, "id": {"3"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "id": {"3"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/api-tokens/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder := httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 
@@ -251,10 +251,10 @@ func TestRevokeAPITokenRendersNotFound(t *testing.T) {
 func TestCreateManagementTokenInSettings(t *testing.T) {
 	tokens := newFakeAPITokenService()
 	web := newSettingsHandlerWithAPITokens(t, &fakeApplicationService{}, tokens)
-	form := url.Values{"csrf_token": {web.csrfToken}, "display_name": {"MCP management"}, "application_id": {"manage"}, "expires": {"90"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "display_name": {"MCP management"}, "application_id": {"manage"}, "expires": {"90"}}
 	request := httptest.NewRequest(http.MethodPost, "/settings/api-tokens", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	response := httptest.NewRecorder()
 	web.Routes().ServeHTTP(response, request)
 	if response.Code != 201 || len(tokens.tokens) != 1 || tokens.tokens[0].Scope != application.APITokenScopeManage || tokens.tokens[0].ApplicationID != 0 {

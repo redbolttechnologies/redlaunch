@@ -87,10 +87,10 @@ func TestDatabaseWorkspaceTableColumns(t *testing.T) {
 
 func workspacePost(t *testing.T, h *Handler, form url.Values, partial bool) *httptest.ResponseRecorder {
 	t.Helper()
-	form.Set("csrf_token", h.csrfToken)
+	form.Set("csrf_token", pageToken(h))
 	r := httptest.NewRequest("POST", "/databases/shop/query", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.AddCookie(&http.Cookie{Name: csrfCookieName, Value: h.csrfToken})
+	r.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(h)})
 	if partial {
 		r.Header.Set("HX-Request", "true")
 	}
@@ -140,7 +140,7 @@ func TestDatabaseDumpImport(t *testing.T) {
 			}
 			var body bytes.Buffer
 			writer := multipart.NewWriter(&body)
-			token := h.csrfToken
+			token := pageToken(h)
 			if test.token != "" {
 				token = test.token
 			}
@@ -162,7 +162,7 @@ func TestDatabaseDumpImport(t *testing.T) {
 			}
 			r := httptest.NewRequest("POST", "/databases/shop/import", &body)
 			r.Header.Set("Content-Type", writer.FormDataContentType())
-			r.AddCookie(&http.Cookie{Name: csrfCookieName, Value: h.csrfToken})
+			r.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(h)})
 			w := httptest.NewRecorder()
 			h.Routes().ServeHTTP(w, r)
 			if w.Code != test.status {
@@ -220,7 +220,7 @@ func TestDatabaseWorkspaceCSRFAndMissingDatabase(t *testing.T) {
 	}
 	r := httptest.NewRequest("POST", "/databases/shop/query", strings.NewReader("csrf_token=wrong&sql=SELECT+1"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.AddCookie(&http.Cookie{Name: csrfCookieName, Value: h.csrfToken})
+	r.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(h)})
 	w = httptest.NewRecorder()
 	h.Routes().ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden || f.sql != "" {

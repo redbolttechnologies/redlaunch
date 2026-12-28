@@ -55,10 +55,10 @@ func TestServiceDeletionVolumeChoicesAndSubmission(t *testing.T) {
 	if recorder.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("choices can be cached")
 	}
-	form := url.Values{"csrf_token": {web.csrfToken}, "confirmation": {"db"}, "delete_volumes": {"data"}}
+	form := url.Values{"csrf_token": {pageToken(web)}, "confirmation": {"db"}, "delete_volumes": {"data"}}
 	request := httptest.NewRequest(http.MethodPost, "/applications/7/services/db/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: web.csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: pageToken(web)})
 	recorder = httptest.NewRecorder()
 	web.Routes().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
