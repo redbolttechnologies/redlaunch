@@ -24,6 +24,7 @@ import (
 
 	"redlaunch/internal/application"
 	redlaunchauth "redlaunch/internal/auth"
+	"redlaunch/internal/databaseui"
 	systemmetrics "redlaunch/internal/metrics"
 	"redlaunch/internal/proxyform"
 	"redlaunch/internal/service"
@@ -401,6 +402,9 @@ func New(logger *slog.Logger, dependencies ...any) (*Handler, error) {
 		"dashboardTrendColor":  func(i int) int { return i % 5 },
 		"dashboardTrendPoints": dashboardTrendPoints,
 	}).ParseFS(embeddedFiles, "templates/*.html")
+	if err == nil {
+		_, err = templates.ParseFS(databaseui.Templates, "templates/*.html")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
@@ -4161,7 +4165,7 @@ func (h *Handler) writeTemplate(w http.ResponseWriter, name string, data pageDat
 	h.writeTemplateStatus(w, name, data, http.StatusOK)
 }
 
-func (h *Handler) writeTemplateStatus(w http.ResponseWriter, name string, data pageData, status int) {
+func (h *Handler) writeTemplateStatus(w http.ResponseWriter, name string, data any, status int) {
 	var body bytes.Buffer
 	if err := h.templates.ExecuteTemplate(&body, name, data); err != nil {
 		h.logger.Error("render template", "template", name, "error", err)

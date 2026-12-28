@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/databaseui"
 )
 
 type databaseWorkspaceService interface {
@@ -17,16 +18,21 @@ type databaseWorkspaceService interface {
 }
 
 type databaseWorkspacePageData struct {
-	Database    application.ManagedDatabase
-	MySQL       bool
-	Schemas     []application.DatabaseSchema
-	SQL         string
-	Result      *application.DatabaseQueryResult
-	Error       string
-	Available   bool
-	ImportOpen  bool
-	ImportError string
-	Notice      string
+	databaseui.Workspace
+	Database  application.ManagedDatabase
+	Available bool
+	Notice    string
+}
+
+func newDatabaseWorkspacePageData(item application.ManagedDatabase, schemas []application.DatabaseSchema, err error) databaseWorkspacePageData {
+	return databaseWorkspacePageData{
+		Workspace: databaseui.Workspace{
+			Name: item.Name, Path: managedDatabaseWorkspacePath(item.Name),
+			MySQL: managedDatabaseIsMySQLFamily(item.Provider), Schemas: schemas,
+		},
+		Database:  item,
+		Available: err == nil,
+	}
 }
 
 func managedDatabaseIsMySQLFamily(provider string) bool {
@@ -62,16 +68,12 @@ func (h *Handler) databaseWorkspace(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database workspace is not configured.", http.StatusServiceUnavailable)
 		return
 	}
-	data := databaseWorkspacePageData{}
 	item, schemas, err := workspace.GetDatabaseWorkspace(r.Context(), r.PathValue("name"))
 	if errors.Is(err, application.ErrManagedDatabaseNotFound) {
 		http.NotFound(w, r)
 		return
 	}
-	data.Database = item
-	data.MySQL = managedDatabaseIsMySQLFamily(item.Provider)
-	data.Schemas = schemas
-	data.Available = err == nil
+	data := newDatabaseWorkspacePageData(item, schemas, err)
 	data.ImportOpen = r.URL.Query().Get("import") == "1"
 	if r.URL.Query().Get("notice") == "dump-imported" {
 		data.Notice = "Database dump imported successfully."
@@ -102,7 +104,7 @@ func (h *Handler) databaseWorkspace(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if r.Header.Get("HX-Request") == "true" {
-			h.writeTemplateStatus(w, "database-query-result.html", pageData{DatabaseWorkspacePage: &data}, http.StatusOK)
+			h.writeTemplateStatus(w, "database-query-result", data.Workspace, http.StatusOK)
 			return
 		}
 	}
@@ -113,6 +115,7 @@ func (h *Handler) writeDatabaseWorkspacePage(w http.ResponseWriter, r *http.Requ
 	page := h.shellPageData(r)
 	page.ActivePage = "databases"
 	page.CSRFToken = h.setCSRFCookie(w, r)
+	data.CSRFToken = page.CSRFToken
 	page.DatabaseWorkspacePage = &data
 	h.writeTemplateStatus(w, "database-workspace.html", page, status)
 }
@@ -148,7 +151,8 @@ func (h *Handler) importDatabaseDump(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data := databaseWorkspacePageData{Database: item, MySQL: managedDatabaseIsMySQLFamily(item.Provider), Schemas: schemas, Available: err == nil, ImportOpen: true}
+	data := newDatabaseWorkspacePageData(item, schemas, err)
+	data.ImportOpen = true
 	if err != nil && data.MySQL {
 		data.ImportError = "The database is unavailable. Check that the database engine is running."
 	} else if err != nil {
