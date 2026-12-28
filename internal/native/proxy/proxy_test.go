@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"redlaunch/internal/native/store"
+	"redlaunch/internal/native/system"
 )
 
 type fakeRunner struct {
@@ -30,7 +31,7 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string
 		return "", errors.New("no packages found")
 	}
 	if name == "apt-get" && strings.Contains(call, " install ") {
-		return "", writeFile(filepath.Join(f.root, "etc/caddy/Caddyfile"), "packaged\n")
+		return "", system.WriteFile(filepath.Join(f.root, "etc/caddy/Caddyfile"), "packaged\n", 0o644)
 	}
 	return "", nil
 }
@@ -120,7 +121,7 @@ func TestInstallConfiguresCaddy(t *testing.T) {
 
 func TestInstallRefusesExistingCaddy(t *testing.T) {
 	service, runner, database := newService(t)
-	if err := writeFile(service.path("etc/caddy/Caddyfile"), "mine\n"); err != nil {
+	if err := system.WriteFile(service.path("etc/caddy/Caddyfile"), "mine\n", 0o644); err != nil {
 		t.Fatal(err)
 	}
 	progress := install(t, service, "")

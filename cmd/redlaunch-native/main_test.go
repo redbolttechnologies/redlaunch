@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDispatch(t *testing.T) {
@@ -16,6 +19,10 @@ func TestDispatch(t *testing.T) {
 	}
 	if err := dispatch(t.Context(), []string{"typo"}, nil, &output); err == nil {
 		t.Fatal("an unknown command was accepted")
+	}
+	output.Reset()
+	if err := dispatch(t.Context(), []string{"has-users"}, nil, &output); err != nil || output.String() != "no\n" {
+		t.Fatalf("has-users = %q, %v", output.String(), err)
 	}
 	args := []string{"--email", "admin@example.com", "--password-stdin"}
 	if err := dispatch(t.Context(), append([]string{"user-create"}, args...), strings.NewReader("first password\n"), &output); err != nil {
@@ -29,6 +36,10 @@ func TestDispatch(t *testing.T) {
 	}
 	if err := dispatch(t.Context(), append([]string{"user-reset-password"}, args...), strings.NewReader("short\n"), &output); err == nil {
 		t.Fatal("a short password was accepted")
+	}
+	output.Reset()
+	if err := dispatch(t.Context(), []string{"has-users"}, nil, &output); err != nil || output.String() != "yes\n" {
+		t.Fatalf("has-users = %q, %v", output.String(), err)
 	}
 }
 
@@ -57,5 +68,23 @@ func TestSessionSecretIsStableAndPrivate(t *testing.T) {
 	}
 	if _, err := sessionSecret(path); err == nil {
 		t.Fatal("an empty key was accepted")
+	}
+}
+
+func TestWaitHealthyRejectsACrashingPanel(t *testing.T) {
+	requests := 0
+	crashing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests++; requests%4 == 0 {
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	defer crashing.Close()
+	if err := waitHealthy(t.Context(), crashing.URL, time.Millisecond, 200*time.Millisecond); err == nil {
+		t.Fatal("an unreliable panel was accepted")
+	}
+	stable := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer stable.Close()
+	if err := waitHealthy(t.Context(), stable.URL, time.Millisecond, 10*time.Second); err != nil {
+		t.Fatal(err)
 	}
 }

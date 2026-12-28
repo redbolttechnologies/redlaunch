@@ -76,6 +76,22 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// Snapshot writes a consistent private copy of the database to a new file.
+func (s *Store) Snapshot(ctx context.Context, destination string) error {
+	// SQLite accepts an existing empty file and keeps its permissions.
+	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("create snapshot: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("create snapshot: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, destination); err != nil {
+		return fmt.Errorf("write snapshot: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

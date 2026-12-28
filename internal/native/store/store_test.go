@@ -100,3 +100,24 @@ func TestUsers(t *testing.T) {
 		t.Fatalf("missing user error = %v", err)
 	}
 }
+
+func TestSnapshot(t *testing.T) {
+	directory := t.TempDir()
+	database := open(t, filepath.Join(directory, "panel.db"))
+	if err := database.SetPanelDomain(t.Context(), "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "snapshot.db")
+	if err := database.Snapshot(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Snapshot(t.Context(), path); err == nil {
+		t.Fatal("an existing snapshot was overwritten")
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("snapshot mode = %v, %v", info.Mode(), err)
+	}
+	if name, err := open(t, path).PanelDomain(t.Context()); err != nil || name != "panel.example.com" {
+		t.Fatalf("domain = %q, %v", name, err)
+	}
+}

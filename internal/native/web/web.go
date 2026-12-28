@@ -18,6 +18,7 @@ import (
 	"redlaunch/internal/auth"
 	"redlaunch/internal/metrics"
 	"redlaunch/internal/native/proxy"
+	"redlaunch/internal/native/update"
 	"redlaunch/internal/version"
 	"redlaunch/internal/webassets"
 	"redlaunch/internal/websession"
@@ -45,6 +46,8 @@ type Config struct {
 	Authentication websession.Authentication
 	Proxy          Proxy
 	Metrics        Metrics
+	Users          Users
+	Updater        Updater
 	Logger         *slog.Logger
 }
 
@@ -52,6 +55,8 @@ type Config struct {
 type Handler struct {
 	proxy     Proxy
 	metrics   Metrics
+	users     Users
+	updater   Updater
 	logger    *slog.Logger
 	templates *template.Template
 	sessions  *websession.Manager
@@ -70,9 +75,30 @@ type page struct {
 	Error     string
 	Notice    string
 	Domain    string
-	Progress  *proxy.Progress
+	Progress  *progress
 	Metrics   metrics.Snapshot
 	Version   version.Info
+
+	Users      []application.UserAccount
+	UserDialog userDialog
+
+	Release     *update.Status
+	UpdateError string
+}
+
+// progress is the dialog that follows a background operation.
+type progress struct {
+	// State is "running", "complete", or "failed".
+	State  string
+	Title  string
+	Stages []proxy.Stage
+	// Error is shown under ErrorTitle after a failure.
+	ErrorTitle, Error string
+	// RetryMessage is shown while the panel cannot be reached.
+	RetryMessage string
+	// Content selects the page content behind the dialog.
+	Content             string
+	CloseURL, StatusURL string
 }
 
 // New creates the HTTP interface. It fails without authentication.
@@ -80,8 +106,8 @@ func New(config Config) (*Handler, error) {
 	if config.Authentication == nil || !config.Authentication.Enabled() {
 		return nil, errors.New("authentication is required")
 	}
-	if config.Proxy == nil || config.Metrics == nil || config.Logger == nil {
-		return nil, errors.New("proxy, metrics, and logger are required")
+	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Logger == nil {
+		return nil, errors.New("proxy, metrics, users, updater, and logger are required")
 	}
 	templates, err := template.New("native").Funcs(template.FuncMap{
 		"percent": func(value float64) string { return fmt.Sprintf("%.1f%%", max(value, 0)) },
@@ -91,7 +117,7 @@ func New(config Config) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, logger: config.Logger, templates: templates, address: localAddress()}
+	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, logger: config.Logger, templates: templates, address: localAddress()}
 	if h.hostname, err = os.Hostname(); err != nil {
 		h.hostname = "Unavailable"
 	}
@@ -138,6 +164,13 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("GET /dashboard/metrics", h.afterSetup(h.dashboardMetrics))
 	mux.HandleFunc("GET /settings", h.afterSetup(h.settings))
 	mux.HandleFunc("POST /settings/domain", h.afterSetup(h.saveDomain))
+	mux.HandleFunc("POST /settings/users", h.afterSetup(h.createUser))
+	mux.HandleFunc("POST /settings/users/password", h.afterSetup(h.changePassword))
+	mux.HandleFunc("POST /settings/users/delete", h.afterSetup(h.deleteUser))
+	mux.HandleFunc("GET /settings/update", h.afterSetup(h.updateProgressPage))
+	mux.HandleFunc("POST /settings/update", h.afterSetup(h.startUpdate))
+	mux.HandleFunc("GET /settings/update/check", h.afterSetup(h.checkUpdate))
+	mux.HandleFunc("GET /settings/update/status", h.afterSetup(h.updateStatus))
 	if err := webassets.Register(mux); err != nil {
 		return nil, fmt.Errorf("mount static files: %w", err)
 	}
@@ -207,15 +240,27 @@ func (h *Handler) setupStatus(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.write(w, http.StatusOK, "setup-progress", page{Progress: progress})
+	h.write(w, http.StatusOK, "progress", progress)
 }
 
-func (h *Handler) setupProgress() *proxy.Progress {
-	progress, ok := h.proxy.Progress()
+func (h *Handler) setupProgress() *progress {
+	job, ok := h.proxy.Progress()
 	if !ok {
 		return nil
 	}
-	return &progress
+	result := &progress{
+		State: job.State, Title: "Setting up the server", Stages: job.Stages,
+		RetryMessage: "The browser could not refresh the setup progress.",
+		Content:      ".setup-shell", CloseURL: "/", StatusURL: "/setup/status",
+	}
+	switch job.State {
+	case "complete":
+		result.Title = "Setup complete"
+	case "failed":
+		result.Title = "Setup stopped"
+		result.ErrorTitle, result.Error = "You can start setup again once the problem is fixed.", job.Err.Error()
+	}
+	return result
 }
 
 func (h *Handler) writeSetup(w http.ResponseWriter, r *http.Request, status int, data page) {
@@ -247,11 +292,14 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "read panel domain", err)
 		return
 	}
-	data := page{Domain: domain}
-	if r.URL.Query().Get("saved") == "1" {
-		data.Notice = "The panel domain was saved."
-	}
-	h.writeSettings(w, r, http.StatusOK, data)
+	h.writeSettings(w, r, http.StatusOK, page{Domain: domain, Notice: notices[r.URL.Query().Get("saved")], UserDialog: h.requestedUserDialog(r)})
+}
+
+var notices = map[string]string{
+	"domain":   "The panel domain was saved.",
+	"user":     "The user was created.",
+	"password": "The password was changed.",
+	"deleted":  "The user was deleted.",
 }
 
 func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request) {
@@ -262,7 +310,7 @@ func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request) {
 	err := h.proxy.SetDomain(r.Context(), domain)
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/settings?saved=1", http.StatusSeeOther)
+		http.Redirect(w, r, "/settings?saved=domain", http.StatusSeeOther)
 	case errors.Is(err, proxy.ErrDomainInvalid):
 		h.writeSettings(w, r, http.StatusBadRequest, page{Domain: domain, Error: domainError})
 	default:
@@ -273,6 +321,11 @@ func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) writeSettings(w http.ResponseWriter, r *http.Request, status int, data page) {
 	data.Title, data.Active, data.Version = "Settings", "settings", version.Current()
+	var err error
+	if data.Users, err = h.users.List(r.Context()); err != nil {
+		h.fail(w, "list users", err)
+		return
+	}
 	h.writePage(w, r, status, "settings.html", data)
 }
 

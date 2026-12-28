@@ -38,15 +38,46 @@
   </form>
     </div>
   </section>
-  <section class="service-widget" aria-labelledby="version-title">
+  {{template "settings-users" .}}
+  <section class="service-widget" aria-labelledby="updates-title">
     <header class="service-widget-header">
       <div class="service-widget-heading">
-        <h2 id="version-title">Version</h2>
-        <p>The installed Redlaunch Native release.</p>
+        <h2 id="updates-title">Updates</h2>
+        <p>Applications, Caddy, and databases keep running while the panel updates.</p>
       </div>
     </header>
-    <div class="service-widget-body"><p><code>{{.Version.Version}}</code>, commit <code>{{.Version.Commit}}</code></p></div>
+    <div class="service-widget-body">{{template "settings-update" .}}</div>
   </section>
 </section>
+{{template "user-dialogs" .}}
+{{with .Progress}}{{template "progress" .}}{{end}}
 {{template "layout-end" .}}
+{{end}}
+
+{{define "settings-update"}}
+<div class="settings-update-content">
+  <dl class="server-info-details settings-update-versions">
+    <div class="server-info-row">
+      <dt>Current version</dt>
+      <dd><span class="server-info-value">{{.Version.Version}}</span></dd>
+    </div>
+    {{with .Release}}
+    <div class="server-info-row">
+      <dt>Latest release</dt>
+      <dd><a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><span class="server-info-value">{{.Latest}}</span></a></dd>
+    </div>
+    {{end}}
+  </dl>
+  {{with .UpdateError}}<div class="application-alert" role="alert">{{.}}</div>{{end}}
+  {{if and .Release .Release.Available}}
+  <form method="post" action="/settings/update">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <input type="hidden" name="version" value="{{.Release.Latest}}">
+    <button class="button button-primary" type="submit">Update to {{.Release.Latest}}</button>
+  </form>
+  {{else}}
+  {{if .Release}}<p class="field-help">Redlaunch Native is running the latest release.</p>{{end}}
+  <button class="button button-secondary" type="button" hx-get="/settings/update/check" hx-target="closest .settings-update-content" hx-swap="outerHTML">Check for updates</button>
+  {{end}}
+</div>
 {{end}}

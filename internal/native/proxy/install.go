@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"redlaunch/internal/native/system"
 )
 
 // Stage is one visible installation step.
@@ -167,7 +169,7 @@ func (s *Service) addRepository(ctx context.Context) error {
 		"etc/apt/sources.list.d/redlaunch-caddy.list": aptSource,
 		"etc/apt/preferences.d/redlaunch-caddy":       aptPreferences,
 	} {
-		if err := writeFile(s.path(path), contents); err != nil {
+		if err := system.WriteFile(s.path(path), contents, 0o644); err != nil {
 			return fmt.Errorf("configure the Caddy repository: %w", err)
 		}
 	}
@@ -187,7 +189,7 @@ func (s *Service) installPackage(ctx context.Context) error {
 }
 
 func (s *Service) configure(ctx context.Context, domain string) error {
-	if err := writeFile(s.path("etc/systemd/system/caddy.service.d/redlaunch.conf"), serviceDropIn); err != nil {
+	if err := system.WriteFile(s.path("etc/systemd/system/caddy.service.d/redlaunch.conf"), serviceDropIn, 0o644); err != nil {
 		return fmt.Errorf("configure the Caddy service: %w", err)
 	}
 	if _, err := s.config.Runner.Run(ctx, "systemctl", "daemon-reload"); err != nil {

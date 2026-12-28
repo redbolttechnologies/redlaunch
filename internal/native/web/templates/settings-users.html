@@ -1,0 +1,74 @@
+{{define "settings-users"}}
+  <section class="service-widget" aria-labelledby="users-title">
+    <header class="service-widget-header">
+      <div class="service-widget-heading">
+        <h2 id="users-title">Users</h2>
+        <p>Manage administrator access. Users can sign in with their email and password, or with Google when Google sign-in is enabled.</p>
+      </div>
+      <a class="button button-primary" href="/settings?user_action=create" data-user-action="create" aria-controls="user-create-dialog" aria-haspopup="dialog" aria-expanded="false">Create user</a>
+    </header>
+    <div class="service-widget-body">
+      {{if .Users}}
+      <div class="service-environment-table-wrap">
+        <table class="service-environment-table">
+          <caption class="sr-only">Users with access to Redlaunch Native</caption>
+          <thead><tr><th scope="col">Email</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+            {{range .Users}}
+            <tr>
+              <th scope="row">{{.Email}}</th>
+              <td class="application-environment-actions">
+                <div class="application-environment-action-group">
+                  <a class="button button-secondary" href="/settings?user_action=password&amp;user_id={{.ID}}" data-user-action="password" data-user-id="{{.ID}}" data-user-email="{{.Email}}" aria-haspopup="dialog" aria-controls="user-password-dialog">Change password</a>
+                  {{if gt (len $.Users) 1}}
+                  <a class="button button-destructive" href="/settings?user_action=delete&amp;user_id={{.ID}}" data-user-action="delete" data-user-id="{{.ID}}" data-user-email="{{.Email}}" aria-haspopup="dialog" aria-controls="user-delete-dialog">Delete</a>
+                  {{else}}<button class="button button-destructive" type="button" disabled title="The last user cannot be deleted">Delete<span class="sr-only"> — the last user cannot be deleted</span></button>{{end}}
+                </div>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}<p>No users are configured.</p>{{end}}
+    </div>
+  </section>
+{{end}}
+
+{{define "user-dialogs"}}
+<dialog class="application-dialog" id="user-create-dialog" data-user-dialog="create"{{if eq .UserDialog.Action "create"}} open{{end}} aria-modal="true" aria-labelledby="user-create-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="user-create-title">Create user</h2><p>Add an administrator who can access this server.</p></div></header>
+    <form class="application-form" method="post" action="/settings/users">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      {{if eq .UserDialog.Action "create"}}{{if .UserDialog.Error}}<div class="application-alert application-dialog-alert" role="alert">{{.UserDialog.Error}}</div>{{end}}{{end}}
+      <div class="field"><label for="user-create-email">Email</label><input id="user-create-email" name="email" type="email" value="{{if eq .UserDialog.Action "create"}}{{.UserDialog.Email}}{{end}}" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+      <div class="field"><label for="user-create-password">Password</label><input id="user-create-password" name="password" type="password" autocomplete="new-password" required><span class="field-help">Use 8–128 characters. Spaces and special characters are allowed.</span></div>
+      <div class="field"><label for="user-create-confirmation">Confirm password</label><input id="user-create-confirmation" name="password_confirmation" type="password" autocomplete="new-password" required></div>
+      <footer class="application-form-actions"><a class="button button-secondary" href="/settings" data-user-close>Cancel</a><button class="button button-primary" type="submit">Create user</button></footer>
+    </form>
+  </div>
+</dialog>
+<dialog class="application-dialog" id="user-password-dialog" data-user-dialog="password"{{if eq .UserDialog.Action "password"}} open{{end}} aria-modal="true" aria-labelledby="user-password-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="user-password-title">Change password</h2><p>Set a new password for <span data-user-display>{{.UserDialog.Email}}</span>. Existing sessions will be signed out.</p></div></header>
+    <form class="application-form" method="post" action="/settings/users/password">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="id" value="{{.UserDialog.ID}}">
+      {{if eq .UserDialog.Action "password"}}{{if .UserDialog.Error}}<div class="application-alert application-dialog-alert" role="alert">{{.UserDialog.Error}}</div>{{end}}{{end}}
+      <div class="field"><label for="user-password">New password</label><input id="user-password" name="password" type="password" autocomplete="new-password" required><span class="field-help">Use 8–128 characters.</span></div>
+      <div class="field"><label for="user-password-confirmation">Confirm password</label><input id="user-password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" required></div>
+      <footer class="application-form-actions"><a class="button button-secondary" href="/settings" data-user-close>Cancel</a><button class="button button-primary" type="submit">Change password</button></footer>
+    </form>
+  </div>
+</dialog>
+<dialog class="application-dialog" id="user-delete-dialog" data-user-dialog="delete"{{if eq .UserDialog.Action "delete"}} open{{end}} aria-modal="true" aria-labelledby="user-delete-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="user-delete-title">Delete user</h2><p>Remove <span data-user-display>{{.UserDialog.Email}}</span>? They will lose password and Google access. This action cannot be undone.</p></div></header>
+    <form class="application-form" method="post" action="/settings/users/delete">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="id" value="{{.UserDialog.ID}}"><input type="hidden" name="confirm" value="yes">
+      {{if eq .UserDialog.Action "delete"}}{{if .UserDialog.Error}}<div class="application-alert application-dialog-alert" role="alert">{{.UserDialog.Error}}</div>{{end}}{{end}}
+      <footer class="application-form-actions"><a class="button button-secondary" href="/settings" data-user-close>Cancel</a><button class="button button-destructive" type="submit">Delete user</button></footer>
+    </form>
+  </div>
+</dialog>
+{{end}}

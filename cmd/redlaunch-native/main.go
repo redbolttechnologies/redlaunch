@@ -15,16 +15,20 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
 
 	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
+	"redlaunch/internal/github"
 	"redlaunch/internal/metrics"
+	"redlaunch/internal/native/install"
 	"redlaunch/internal/native/proxy"
 	"redlaunch/internal/native/store"
 	"redlaunch/internal/native/system"
+	"redlaunch/internal/native/update"
 	"redlaunch/internal/native/web"
 	"redlaunch/internal/users"
 	"redlaunch/internal/version"
@@ -60,6 +64,14 @@ func dispatch(ctx context.Context, args []string, input io.Reader, output io.Wri
 		return saveUser(ctx, args, input, false)
 	case "user-reset-password":
 		return saveUser(ctx, args, input, true)
+	case "has-users":
+		return hasUsers(ctx, output)
+	case "check-server":
+		return install.Host{Runner: system.Commands{}}.Check(ctx)
+	case "write-units":
+		return install.Host{Runner: system.Commands{}}.WriteUnits(ctx)
+	case "apply-update":
+		return applyUpdate(ctx)
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
@@ -80,11 +92,8 @@ func serve(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("serve accepts no arguments")
 	}
-	address := os.Getenv("REDLAUNCH_NATIVE_ADDR")
-	if address == "" {
-		address = defaultAddress
-	}
-	if err := requireLoopback(address); err != nil {
+	address, err := listenAddress()
+	if err != nil {
 		return err
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -114,10 +123,23 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	accounts, err := users.New(database)
+	if err != nil {
+		return err
+	}
+	updater, err := update.New(update.Config{
+		Releases: github.NewClient(), Runner: system.Commands{}, StateDirectory: stateDirectory(),
+		Version: version.Current().Version, Architecture: runtime.GOARCH,
+	})
+	if err != nil {
+		return err
+	}
 	handler, err := web.New(web.Config{
 		Authentication: authentication,
 		Proxy:          proxyService,
 		Metrics:        metrics.NewWithConfig(metrics.Config{Scope: metrics.ScopeVPS, CgroupRoot: "/sys/fs/cgroup"}),
+		Users:          accounts,
+		Updater:        updater,
 		Logger:         logger,
 	})
 	if err != nil {
@@ -128,7 +150,6 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	server := &http.Server{
-		Addr:              address,
 		Handler:           routes,
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -137,11 +158,16 @@ func serve(ctx context.Context, args []string) error {
 		IdleTimeout:    2 * time.Minute,
 		MaxHeaderBytes: 64 << 10,
 	}
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", address, err)
+	}
 	failed := make(chan error, 1)
-	go func() {
-		logger.Info("server listening", "addr", address, "version", version.Current().Version)
-		failed <- server.ListenAndServe()
-	}()
+	go func() { failed <- server.Serve(listener) }()
+	logger.Info("server listening", "addr", address, "version", version.Current().Version)
+	if err := system.NotifyReady(); err != nil {
+		return err
+	}
 	select {
 	case err := <-failed:
 		return fmt.Errorf("serve HTTP: %w", err)
@@ -154,6 +180,70 @@ func serve(ctx context.Context, args []string) error {
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancelWait()
 	return errors.Join(shutdownErr, proxyService.Wait(waitCtx))
+}
+
+func listenAddress() (string, error) {
+	address := os.Getenv("REDLAUNCH_NATIVE_ADDR")
+	if address == "" {
+		address = defaultAddress
+	}
+	return address, requireLoopback(address)
+}
+
+// applyUpdate runs in the update unit after the panel prepared a new version.
+func applyUpdate(ctx context.Context) error {
+	address, err := listenAddress()
+	if err != nil {
+		return err
+	}
+	updater, err := update.New(update.Config{
+		Runner:         system.Commands{},
+		StateDirectory: stateDirectory(),
+		Snapshot: func(ctx context.Context, destination string) error {
+			database, err := openStore(ctx)
+			if err != nil {
+				return err
+			}
+			return errors.Join(database.Snapshot(ctx, destination), database.Close())
+		},
+		Healthy: func(ctx context.Context) error {
+			return waitHealthy(ctx, "http://"+address+"/healthz", time.Second, 30*time.Second)
+		},
+	})
+	if err != nil {
+		return err
+	}
+	return updater.Apply(ctx)
+}
+
+// waitHealthy requires several consecutive answers, so a panel that starts and
+// then crashes is not accepted.
+func waitHealthy(ctx context.Context, url string, interval, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	client := &http.Client{Timeout: 5 * time.Second}
+	for successes := 0; successes < 5; {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return err
+		}
+		successes++
+		response, err := client.Do(request)
+		if err != nil {
+			successes = 0
+		} else {
+			_ = response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				successes = 0
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("the panel did not answer reliably")
+		case <-time.After(interval):
+		}
+	}
+	return nil
 }
 
 // requireLoopback keeps the root-equivalent panel off public interfaces.
@@ -194,6 +284,25 @@ func sessionSecret(path string) (string, error) {
 		return "", errors.Join(fmt.Errorf("write session key: %w", err), os.Remove(path))
 	}
 	return secret, nil
+}
+
+// hasUsers tells the installer whether an existing panel database is usable.
+func hasUsers(ctx context.Context, output io.Writer) error {
+	database, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+	accounts, err := database.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	answer := "no"
+	if len(accounts) > 0 {
+		answer = "yes"
+	}
+	_, err = fmt.Fprintln(output, answer)
+	return err
 }
 
 // saveUser reads the password from standard input, never from an argument that

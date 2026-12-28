@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -119,7 +118,7 @@ func New(config Config) (*Service, error) {
 		config.FetchKey = fetchSigningKey
 	}
 	if config.PortFree == nil {
-		config.PortFree = portFree
+		config.PortFree = system.PortFree
 	}
 	return &Service{config: config}, nil
 }
@@ -189,7 +188,7 @@ func (s *Service) apply(ctx context.Context, domain, action string) (func() erro
 		return nil, fmt.Errorf("read Caddy configuration: %w", err)
 	}
 	candidate := path + ".redlaunch-new"
-	if err := writeFile(candidate, s.render(domain)); err != nil {
+	if err := system.WriteFile(candidate, s.render(domain), 0o644); err != nil {
 		return nil, fmt.Errorf("write Caddy configuration: %w", err)
 	}
 	defer os.Remove(candidate)
@@ -203,7 +202,7 @@ func (s *Service) apply(ctx context.Context, domain, action string) (func() erro
 		return nil, fmt.Errorf("activate Caddy configuration: %w", err)
 	}
 	restore := func() error {
-		if err := writeFile(path, string(previous)); err != nil {
+		if err := system.WriteFile(path, string(previous), 0o644); err != nil {
 			return fmt.Errorf("restore Caddy configuration: %w", err)
 		}
 		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyTimeout)
@@ -227,30 +226,6 @@ func (s *Service) render(domain string) string {
 
 func (s *Service) path(name string) string {
 	return filepath.Join(s.config.Root, filepath.FromSlash(name))
-}
-
-func writeFile(path, contents string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".redlaunch-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temporary.Name())
-	_, writeErr := temporary.WriteString(contents)
-	if err := errors.Join(writeErr, temporary.Chmod(0o644), temporary.Sync(), temporary.Close()); err != nil {
-		return err
-	}
-	return os.Rename(temporary.Name(), path)
-}
-
-func portFree(port string) error {
-	listener, err := net.Listen("tcp", ":"+port)
-	if err != nil {
-		return err
-	}
-	return listener.Close()
 }
 
 func fetchSigningKey(ctx context.Context) ([]byte, error) {
