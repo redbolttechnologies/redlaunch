@@ -62,6 +62,9 @@ type Config struct {
 	CookiePrefix string
 	// Secure marks every request as HTTPS, for use behind a TLS proxy.
 	Secure bool
+	// SecureRequest optionally recognizes individual requests that a local TLS
+	// proxy forwarded, for applications also served over plain loopback HTTP.
+	SecureRequest func(*http.Request) bool
 	// Domains lists the hostnames that publish the application.
 	Domains func(context.Context) ([]application.RedlaunchDomain, error)
 	// RenderLogin writes the sign-in page.
@@ -228,14 +231,18 @@ func (m *Manager) withOriginCheck(next http.Handler) http.Handler {
 
 // RequestScheme returns the scheme the browser is considered to use.
 func (m *Manager) RequestScheme(r *http.Request) string {
-	if r.TLS != nil || m.config.Secure {
+	if m.secureRequest(r) {
 		return "https"
 	}
 	return "http"
 }
 
+func (m *Manager) secureRequest(r *http.Request) bool {
+	return r.TLS != nil || m.config.Secure || m.config.SecureRequest != nil && m.config.SecureRequest(r)
+}
+
 func (m *Manager) secureCookie(r *http.Request) bool {
-	return r.TLS != nil || m.config.Secure || m.auth != nil && m.auth.CookieSecure()
+	return m.secureRequest(r) || m.auth != nil && m.auth.CookieSecure()
 }
 
 // CurrentCSRFToken returns the browser's form token without setting a cookie.
