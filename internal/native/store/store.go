@@ -106,6 +106,46 @@ var migrations = []string{
 		-- Only a server-wide token has no application.
 		CHECK ((scope = 'manage') = (application_id IS NULL))
 	);`,
+	`CREATE TABLE database_engines (
+		provider TEXT PRIMARY KEY CHECK (provider IN ('postgres', 'mariadb', 'mysql')),
+		major TEXT NOT NULL,
+		state TEXT NOT NULL CHECK (state IN ('installing', 'installed')),
+		-- Package versions; available is empty until the first check.
+		version TEXT NOT NULL,
+		available TEXT NOT NULL,
+		checked_at TEXT NOT NULL
+	);
+	-- The packages of MariaDB and MySQL conflict with each other.
+	CREATE UNIQUE INDEX database_engines_one_mysql ON database_engines (provider IN ('mariadb', 'mysql')) WHERE provider IN ('mariadb', 'mysql');
+	CREATE TABLE database_users (
+		username TEXT PRIMARY KEY,
+		provider TEXT NOT NULL REFERENCES database_engines (provider) ON DELETE CASCADE,
+		created_at TEXT NOT NULL
+	);
+	CREATE TABLE databases (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL UNIQUE,
+		owner TEXT NOT NULL REFERENCES database_users (username),
+		provider TEXT NOT NULL REFERENCES database_engines (provider),
+		created_at TEXT NOT NULL
+	);
+	CREATE TABLE database_grants (
+		database_id INTEGER NOT NULL REFERENCES databases (id) ON DELETE CASCADE,
+		username TEXT NOT NULL REFERENCES database_users (username) ON DELETE CASCADE,
+		PRIMARY KEY (database_id, username)
+	);
+	CREATE TABLE backup_schedules (
+		database_id INTEGER PRIMARY KEY REFERENCES databases (id) ON DELETE CASCADE,
+		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+		type TEXT NOT NULL,
+		hour INTEGER NOT NULL,
+		minute INTEGER NOT NULL,
+		weekday TEXT NOT NULL,
+		retention_days INTEGER NOT NULL,
+		last_at TEXT NOT NULL DEFAULT '',
+		last_status TEXT NOT NULL DEFAULT '',
+		last_size INTEGER NOT NULL DEFAULT 0
+	);`,
 }
 
 // Open opens the database, creating and migrating it when necessary.
@@ -180,6 +220,18 @@ func (s *Store) migrate(ctx context.Context) error {
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, version)); err != nil {
 		return fmt.Errorf("record schema version: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (s *Store) transaction(ctx context.Context, change func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := change(tx); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

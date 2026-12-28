@@ -40,15 +40,32 @@ func (Commands) Run(ctx context.Context, name string, args ...string) (string, e
 }
 
 // Copy executes a command like Run and writes its standard output to a writer.
-func (Commands) Copy(ctx context.Context, output io.Writer, name string, args ...string) error {
-	command := prepare(ctx, name, args)
+func (c Commands) Copy(ctx context.Context, output io.Writer, name string, args ...string) error {
+	return c.Execute(ctx, Command{Name: name, Args: args, Output: output})
+}
+
+// Command is a program with redirected input or output.
+type Command struct {
+	Name string
+	Args []string
+	// Env contains additional variables. Unlike arguments, other users cannot
+	// read them.
+	Env    []string
+	Input  io.Reader
+	Output io.Writer
+}
+
+// Execute runs a command. Errors contain the end of its error output.
+func (Commands) Execute(ctx context.Context, request Command) error {
+	command := prepare(ctx, request.Name, request.Args)
+	command.Env = append(command.Env, request.Env...)
 	var problem bytes.Buffer
-	command.Stdout, command.Stderr = output, &problem
+	command.Stdin, command.Stdout, command.Stderr = request.Input, request.Output, &problem
 	if err := command.Run(); err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		return &Error{Command: name, Output: tail(problem.String()), Err: err}
+		return &Error{Command: request.Name, Output: tail(problem.String()), Err: err}
 	}
 	return nil
 }

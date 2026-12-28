@@ -26,3 +26,13 @@ func TestRunReportsOutputAndCancellation(t *testing.T) {
 		t.Fatalf("cancelled error = %v", err)
 	}
 }
+
+func TestExecuteKeepsOutputApart(t *testing.T) {
+	var output strings.Builder
+	err := Commands{}.Execute(t.Context(), Command{Name: "sh", Args: []string{"-c", `cat; echo "$SECRET"; echo problem >&2; exit 3`},
+		Env: []string{"SECRET=value"}, Input: strings.NewReader("input\n"), Output: &output})
+	var commandErr *Error
+	if !errors.As(err, &commandErr) || commandErr.Output != "problem" || output.String() != "input\nvalue\n" {
+		t.Fatalf("output %q, error %v", output.String(), err)
+	}
+}
