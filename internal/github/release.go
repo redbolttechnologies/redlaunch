@@ -63,15 +63,69 @@ type releaseResponse struct {
 	} `json:"assets"`
 }
 
+// Release is a published release with one checksummed manifest file.
+type Release struct {
+	Version     string
+	HTMLURL     string
+	PublishedAt time.Time
+	Assets      []application.ReleaseAsset
+	Checksums   map[string]string
+	// Manifest is the verified content of the requested manifest asset. The
+	// caller validates its fields.
+	Manifest []byte
+}
+
+// Asset returns a release file and its published checksum.
+func (r Release) Asset(name string) (application.ReleaseAsset, string, bool) {
+	checksum := r.Checksums[name]
+	if !validReleaseAssetName(name) || checksum == "" {
+		return application.ReleaseAsset{}, "", false
+	}
+	for _, asset := range r.Assets {
+		if asset.Name == name {
+			return asset, checksum, true
+		}
+	}
+	return application.ReleaseAsset{}, "", false
+}
+
 // Latest returns the newest stable release and its verified manifest. The
 // image archives are not downloaded.
 func (c *Client) Latest(ctx context.Context) (application.ReleaseInfo, error) {
-	if c == nil {
+	release, err := c.LatestWithManifest(ctx, manifestAssetName)
+	if err != nil {
+		return application.ReleaseInfo{}, err
+	}
+	byName := make(map[string]application.ReleaseAsset, len(release.Assets))
+	for _, asset := range release.Assets {
+		byName[asset.Name] = asset
+	}
+	var manifest application.ReleaseManifest
+	if err := json.Unmarshal(release.Manifest, &manifest); err != nil {
 		return application.ReleaseInfo{}, application.ErrReleaseUnavailable
+	}
+	if err := validateManifest(manifest, release.Version, byName, release.Checksums); err != nil {
+		return application.ReleaseInfo{}, err
+	}
+	return application.ReleaseInfo{
+		Version:     release.Version,
+		HTMLURL:     release.HTMLURL,
+		PublishedAt: release.PublishedAt,
+		Manifest:    manifest,
+		Assets:      release.Assets,
+		Checksums:   release.Checksums,
+	}, nil
+}
+
+// LatestWithManifest returns the newest stable release and the named manifest
+// after checking the manifest against the release's checksum file.
+func (c *Client) LatestWithManifest(ctx context.Context, manifestName string) (Release, error) {
+	if c == nil {
+		return Release{}, application.ErrReleaseUnavailable
 	}
 	repository := strings.Trim(strings.TrimSpace(c.Repository), "/")
 	if !validRepository(repository) {
-		return application.ReleaseInfo{}, application.ErrReleaseUnavailable
+		return Release{}, application.ErrReleaseUnavailable
 	}
 	base := strings.TrimRight(strings.TrimSpace(c.APIBaseURL), "/")
 	if base == "" {
@@ -80,15 +134,15 @@ func (c *Client) Latest(ctx context.Context) (application.ReleaseInfo, error) {
 	endpoint := base + "/repos/" + repository + "/releases/latest"
 	body, err := c.get(ctx, endpoint, maxMetadataBytes)
 	if err != nil {
-		return application.ReleaseInfo{}, err
+		return Release{}, err
 	}
 	var response releaseResponse
 	if err := json.Unmarshal(body, &response); err != nil {
-		return application.ReleaseInfo{}, application.ErrReleaseUnavailable
+		return Release{}, application.ErrReleaseUnavailable
 	}
 	version := strings.TrimSpace(response.TagName)
 	if _, err := application.ParseReleaseVersion(version); err != nil {
-		return application.ReleaseInfo{}, application.ErrReleaseUnavailable
+		return Release{}, application.ErrReleaseUnavailable
 	}
 	publishedAt, _ := time.Parse(time.RFC3339, strings.TrimSpace(response.PublishedAt))
 	assets := make([]application.ReleaseAsset, 0, len(response.Assets))
@@ -97,42 +151,35 @@ func (c *Client) Latest(ctx context.Context) (application.ReleaseInfo, error) {
 		name := strings.TrimSpace(asset.Name)
 		url := strings.TrimSpace(asset.URL)
 		if name == "" || url == "" {
-			return application.ReleaseInfo{}, application.ErrReleaseUnavailable
+			return Release{}, application.ErrReleaseUnavailable
 		}
 		item := application.ReleaseAsset{Name: name, URL: url, Size: asset.Size}
 		assets = append(assets, item)
 		byName[name] = item
 	}
-	manifestAsset, ok := byName[manifestAssetName]
+	manifestAsset, ok := byName[manifestName]
 	if !ok {
-		return application.ReleaseInfo{}, application.ErrReleaseUnavailable
+		return Release{}, application.ErrReleaseUnavailable
 	}
 	manifestBytes, err := c.downloadBytes(ctx, manifestAsset, maxManifestBytes)
 	if err != nil {
-		return application.ReleaseInfo{}, err
+		return Release{}, err
 	}
 	checksums, err := c.downloadChecksums(ctx, byName[checksumsAssetName])
 	if err != nil {
-		return application.ReleaseInfo{}, err
+		return Release{}, err
 	}
 	manifestHash := sha256.Sum256(manifestBytes)
-	if expected := checksums[manifestAssetName]; expected == "" || expected != hex.EncodeToString(manifestHash[:]) {
-		return application.ReleaseInfo{}, application.ErrReleaseUnavailable
+	if expected := checksums[manifestName]; expected == "" || expected != hex.EncodeToString(manifestHash[:]) {
+		return Release{}, application.ErrReleaseUnavailable
 	}
-	var manifest application.ReleaseManifest
-	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
-		return application.ReleaseInfo{}, application.ErrReleaseUnavailable
-	}
-	if err := validateManifest(manifest, version, byName, checksums); err != nil {
-		return application.ReleaseInfo{}, err
-	}
-	return application.ReleaseInfo{
+	return Release{
 		Version:     version,
 		HTMLURL:     strings.TrimSpace(response.HTMLURL),
 		PublishedAt: publishedAt,
-		Manifest:    manifest,
 		Assets:      assets,
 		Checksums:   checksums,
+		Manifest:    manifestBytes,
 	}, nil
 }
 
