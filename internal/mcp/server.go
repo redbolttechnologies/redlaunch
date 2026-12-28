@@ -5,22 +5,36 @@ package mcp
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"regexp"
 
 	documentation "redlaunch"
+	"redlaunch/internal/mcprpc"
 )
 
-const protocolVersion = "2025-11-25"
-const maxMessageBytes = 1 << 20
+const (
+	protocolVersion = mcprpc.ProtocolVersion
+	maxMessageBytes = mcprpc.MaxMessageBytes
+)
+
+type (
+	request  = mcprpc.Request
+	rpcError = mcprpc.Error
+)
+
+type tool mcprpc.Tool
+
+var (
+	failure         = mcprpc.Failure
+	validID         = mcprpc.ValidID
+	schema          = mcprpc.Schema
+	decodeArguments = mcprpc.DecodeArguments
+	toolResult      = mcprpc.ToolResult
+)
 
 const sshWorkflowGuidance = "For SSH workflows, managed application paths are inside the manager container (default redbolt-redlaunch). The SSH user may not traverse those directories on the host. Run all managed-file checks and diagnostics with docker exec, as well as Compose; never use host-side test -f, ls, or stat or loosen permissions."
-
-var integerID = regexp.MustCompile(`^-?[0-9]+$`)
 
 // Server serves one MCP session. Each subprocess owns its own session.
 type Server struct {
@@ -46,22 +60,6 @@ func New(baseURL, token string, allowRun bool) (*Server, error) {
 	}
 	return s, nil
 }
-
-type request struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-	Result  json.RawMessage `json:"result"`
-	Error   json.RawMessage `json:"error"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-func failure(code int, message string) *rpcError { return &rpcError{Code: code, Message: message} }
 
 // Serve uses newline-delimited JSON-RPC. stdout contains protocol messages
 // only. API operations are sequential and bounded by a 30 second timeout.
@@ -156,11 +154,6 @@ func (s *Server) Serve(ctx context.Context, input io.Reader, output io.Writer) e
 	return nil
 }
 
-func validID(id json.RawMessage) bool {
-	var value string
-	return json.Unmarshal(id, &value) == nil && len(id) > 0 && id[0] == '"' || integerID.Match(id)
-}
-
 type guide struct {
 	URI         string `json:"uri"`
 	Name        string `json:"name"`
@@ -227,20 +220,4 @@ func (s *Server) handle(ctx context.Context, req request) (any, *rpcError) {
 	default:
 		return nil, failure(-32601, "Method not found")
 	}
-}
-
-func decodeArguments(raw json.RawMessage, target any) bool {
-	if len(raw) == 0 {
-		raw = json.RawMessage("{}")
-	}
-	if len(raw) == 0 || raw[0] != '{' {
-		return false
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(target) == nil
-}
-
-func toolResult(content string, isError bool) any {
-	return map[string]any{"content": []any{map[string]string{"type": "text", "text": content}}, "isError": isError}
 }
