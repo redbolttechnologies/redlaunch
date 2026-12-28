@@ -4,6 +4,33 @@ Use the install script to set up Redlaunch on an Ubuntu or Debian VPS. It
 asks for your login settings, builds the application, and starts it with
 Docker Compose.
 
+## Server without Docker
+
+This guide is about Redlaunch for Docker Compose. For a VPS or LXC container
+without Docker, install Redlaunch Native instead. It needs none of the steps or
+dependencies below. It runs on Debian 12 or 13, or Ubuntu 24.04 or 26.04, with
+systemd and ports 80, 443, and 8080 free. An LXC container also needs nesting
+enabled. Use a server of its own: the two panels cannot share one.
+
+Run these commands as root:
+
+```sh
+apt-get install -y curl
+curl -fsSLO https://raw.githubusercontent.com/redbolttechnologies/redlaunch/master/install-native.sh
+bash install-native.sh
+```
+
+The installer asks for your first user's email address and password. Then open an
+SSH tunnel from your computer and visit <http://localhost:8080> to finish the
+setup:
+
+```sh
+ssh -L 8080:127.0.0.1:8080 root@your-server
+```
+
+The [Redlaunch Native guide](docs/redlaunch-native.md#install) covers the
+requirements, the first-run setup, updates, and uninstalling.
+
 ## Before you start
 
 You need:

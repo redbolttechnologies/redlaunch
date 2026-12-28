@@ -1,5 +1,8 @@
 # Server SSH keys
 
+> Redlaunch Native, the panel for servers without Docker, has its own
+> SSH keys for each application. See [Deploy](docs/redlaunch-native.md#deploy).
+
 The **Settings → SSH keys** tab creates Ed25519 key pairs for external
 automation, for example GitHub Actions, to SSH into this server itself.
 

@@ -1,5 +1,9 @@
 # Redlaunch recipes
 
+> These recipes are for Docker Compose. Redlaunch Native, the panel for servers
+> without Docker, deploys over SSH instead. See
+> [Deploy](docs/redlaunch-native.md#deploy).
+
 Practical, copy-pasteable guides for the most common Redlaunch workflows with
 GitHub Actions.
 

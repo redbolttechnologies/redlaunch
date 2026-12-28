@@ -36,6 +36,7 @@ Redlaunch for Docker Compose.
 | Guide | What it covers |
 | --- | --- |
 | [Installation](INSTALL.md) | Prepare a server, run the installer, create the first user, and enable HTTPS. |
+| [Redlaunch Native](docs/redlaunch-native.md) | Install and use the panel for servers without Docker. |
 | [Host dependencies](DEPENDENCIES.md) | Install Git, wget, make, Docker, and local development tools. |
 | [Deployment recipes](RECIPES.md) | Complete GitHub Actions workflows for images, migrations, and deployments. |
 | [Server SSH keys](SSH_KEYS.md) | Create, use, rotate, and revoke automation keys. |
@@ -208,8 +209,9 @@ cannot read.
 ### Prebuilt release artifacts
 
 Pushing a `v*` tag runs the **Release artifacts** GitHub Actions workflow. It
-tests the tagged commit, builds Linux amd64 and arm64 binaries plus amd64 and
-arm64 container images, and publishes them as GitHub Release assets. Running the
+tests the tagged commit, builds Linux amd64 and arm64 binaries of Redlaunch and
+Redlaunch Native plus amd64 and arm64 Redlaunch container images, and publishes
+them as GitHub Release assets. Running the
 workflow manually from the **Actions** tab produces the same files as workflow
 artifacts without creating a release.
 
@@ -227,6 +229,9 @@ Release assets:
 - `redlaunch-image-linux-amd64.tar.gz`
 - `redlaunch-image-linux-arm64.tar.gz`
 - `redlaunch-release.json`
+- `redlaunch-native-linux-amd64`
+- `redlaunch-native-linux-arm64`
+- `redlaunch-native-release.json`
 - `redlaunch-image-amd64.identity`
 - `redlaunch-image-arm64.identity`
 - `redlaunch-image-amd64.id`
@@ -237,7 +242,9 @@ The binary archives contain the `redlaunch` executable, its `go version -m`
 build information, and the MIT license. The image archives load with the
 version-specific tag `redlaunch:vX.Y.Z` and include the license in the image
 filesystem. The release manifest records the deployment contract, image
-identities, architecture, and checksums used by the updater.
+identities, architecture, and checksums used by the updater. Redlaunch Native is
+published as plain executables with a manifest of its own, which its installer
+and updater use.
 
 To update a Docker installation from a downloaded image without compiling on
 the VPS:
@@ -832,6 +839,16 @@ make lint
 make compose-config
 make docker-build
 ```
+
+Redlaunch Native lives in the same module. Its packages are covered by
+`make test` and `make lint`. To build it for a server:
+
+```sh
+make linux-build-native LINUX_ARCH=amd64   # bin/redlaunch-native-linux-amd64
+```
+
+The panel manages systemd and system packages, so try it in a disposable VM or
+container, not on your development machine.
 
 To test the secret dialog and update-progress browser logic with Bun (optional):
 

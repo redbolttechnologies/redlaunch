@@ -28,9 +28,19 @@ curl -fsSLO https://raw.githubusercontent.com/redbolttechnologies/redlaunch/mast
 bash install-native.sh
 ```
 
+With a `sudo` account, run `sudo apt-get install -y curl` and
+`sudo bash install-native.sh` instead.
+
 It downloads the program, verifies its checksum, checks the server, and asks for
 the first user's email address and password. If a check fails, nothing is
-installed. Set `REDLAUNCH_NATIVE_VERSION=vX.Y.Z` to install a specific release.
+installed. To install a specific release, set its version:
+
+```sh
+REDLAUNCH_NATIVE_VERSION=v0.1.0 bash install-native.sh
+```
+
+The installer does not upgrade an existing installation. Use
+[Update](#update) for that.
 
 The panel listens on `127.0.0.1:8080` only. Connect from your computer through an
 SSH tunnel, then open <http://localhost:8080>:
@@ -45,6 +55,17 @@ DNS record at the server first. Caddy then serves the panel over HTTPS.
 
 The panel generates `/etc/caddy/Caddyfile`. Changes made to it by hand are
 overwritten.
+
+### If the installation fails
+
+| Message | What to do |
+| --- | --- |
+| The operating system is not supported | Use one of the systems under [Requirements](#requirements) |
+| Systemd is not running | Use a server or container that boots with systemd |
+| The server blocks the systemd sandboxing | For LXC, enable nesting or ask your provider, then restart the server |
+| A port is already in use | Find the program with `ss -ltnp` and remove it or move it to another port |
+| Docker-based Redlaunch is present | Use another server |
+| The panel did not start | Read `journalctl -u redlaunch-native` |
 
 ## Runtimes
 

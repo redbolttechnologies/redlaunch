@@ -1,5 +1,8 @@
 # Installing dependencies
 
+> Redlaunch Native, the panel for servers without Docker, needs none of these.
+> Its [installer](docs/redlaunch-native.md#install) only needs `curl`.
+
 Redlaunch runs on a Linux VPS and uses Docker Compose to build and run its own
 container and the applications it manages. The installer does **not** install
 host tools or Docker. Install them first, then follow the

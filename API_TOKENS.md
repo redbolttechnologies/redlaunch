@@ -1,5 +1,8 @@
 # API tokens
 
+> Redlaunch Native, the panel for servers without Docker, has its own
+> API tokens, which restart applications. See [Deploy](docs/redlaunch-native.md#deploy).
+
 API tokens let external automation, for example GitHub Actions, trigger a
 one-off service run (such as a database migration) without SSH shell access,
 Docker access, or knowledge of any secrets.
