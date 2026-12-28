@@ -1,6 +1,8 @@
 # Spec: Redlaunch Native
 
-**Status:** Accepted. Phases 0 and 1 are complete. The Redlaunch Native application itself does not exist yet.
+**Status:** Accepted. Phases 0 to 2 are complete. Runtimes, applications,
+databases, and MCP do not exist yet. See the
+[operator guide](redlaunch-native.md) for what is available.
 
 Redlaunch Native is a small control panel for a single Linux VPS that does not
 use Docker. It installs Caddy, databases, and language runtimes directly on the
@@ -273,7 +275,8 @@ engine and updating the panel are not available through MCP.
 4. If the health check fails, restore the previous binary and the snapshot.
 
 The switch and rollback run in a separate systemd unit, because the panel cannot
-supervise its own restart. Applications, Caddy, and databases keep running.
+supervise its own restart. That unit runs the previous binary, which is known to
+work. An update interrupted by a reboot is rolled back at the next boot. Applications, Caddy, and databases keep running.
 
 Native publishes its own manifest, `redlaunch-native-release.json`, and leaves
 `redlaunch-release.json` unchanged. Existing Redlaunch installations validate
@@ -285,7 +288,7 @@ that file strictly and must keep updating.
 | --- | --- |
 | 0. LXC check | Complete. Findings are included in this spec |
 | 1. Extraction | Complete. Caddyfile rendering, HTTP security checks, and shared assets are separate packages, and metrics can read cgroup counters |
-| 2. Panel shell | Installer, sign-in, Caddy, dashboard, and self-update |
+| 2. Panel shell | Complete. Installer, sign-in, Caddy, dashboard, and self-update |
 | 3. Runtimes | Install, track, update, roll back, and remove |
 | 4. Applications | Services, static sites, domains, logs, SSH keys, and API tokens |
 | 5. Databases | Engines, users, backups, restore, and SQL workspace |
@@ -296,10 +299,11 @@ the start of phase 5, so its boundary is designed against a real second user.
 
 ### Still to verify
 
-- Installation on a real Proxmox host or commercial LXC VPS, before the first
-  release
-- Behavior after a reboot, vendor package upgrades, and public HTTPS
-  certificates, in the phases that build those features
+- The release workflow and an update from a real GitHub release
+- Installation on x86-64, and on a real Proxmox host or commercial LXC VPS,
+  before the first release
+- Vendor package upgrades and public HTTPS certificates, in the phases that build
+  those features
 
 ## Testing
 
@@ -314,7 +318,7 @@ the start of phase 5, so its boundary is designed against a real second user.
 
 ## Repository changes
 
-- `AGENTS.md` currently describes one Docker application. Its container, label,
-  and Compose rules must be scoped to Redlaunch, with separate rules for Native.
-- The release workflow must build Native binaries for amd64 and arm64.
-- Native needs its own installation and operator guides.
+- `AGENTS.md` scopes its container, label, and Compose rules to Redlaunch and has
+  separate rules for Native.
+- The release workflow builds Native binaries for amd64 and arm64.
+- Native has its own [operator guide](redlaunch-native.md).

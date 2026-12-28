@@ -1,0 +1,103 @@
+# Redlaunch Native
+
+Redlaunch Native is a control panel for one Linux VPS without Docker. It is in
+development. This guide covers what works today: installation, Caddy, sign-in,
+server metrics, users, and updates. The
+[spec](redlaunch-native-spec.md) describes what is planned.
+
+> **Access to the panel is equivalent to root access.** It runs as root, because
+> it installs packages and manages system services. Create accounts only for
+> people you trust with the whole server.
+
+## Requirements
+
+- Debian 12 or 13, or Ubuntu 24.04 or 26.04, on amd64 or arm64
+- systemd, and root access
+- Free ports 80, 443, and 8080, with 80 and 443 reachable from the internet
+- No existing Caddy installation and no Docker-based Redlaunch
+- For LXC containers, a host that allows systemd sandboxing. This usually means
+  enabling nesting (on Proxmox: **Options > Features > Nesting**)
+
+## Install
+
+The installer needs a published release that includes Redlaunch Native. Run it as
+root:
+
+```sh
+apt-get install -y curl
+curl -fsSLO https://raw.githubusercontent.com/redbolttechnologies/redlaunch/master/install-native.sh
+bash install-native.sh
+```
+
+It downloads the program, verifies its checksum, checks the server, and asks for
+the first user's email address and password. If a check fails, nothing is
+installed. Set `REDLAUNCH_NATIVE_VERSION=vX.Y.Z` to install a specific release.
+
+The panel listens on `127.0.0.1:8080` only. Connect from your computer through an
+SSH tunnel, then open <http://localhost:8080>:
+
+```sh
+ssh -L 8080:127.0.0.1:8080 root@your-server
+```
+
+The first screen installs Caddy from its official package repository. You can
+enter a domain for the panel there or later in **Settings**. Point the domain's
+DNS record at the server first. Caddy then serves the panel over HTTPS.
+
+The panel generates `/etc/caddy/Caddyfile`. Changes made to it by hand are
+overwritten.
+
+## Google sign-in
+
+Password sign-in always works. To add Google sign-in, create
+`/etc/redlaunch-native.env` with mode 600 and restart the panel:
+
+```sh
+GOOGLE_CLIENT_ID=your-client-id
+GOOGLE_CLIENT_SECRET=your-client-secret
+```
+
+Register `https://<panel domain>/auth/google/callback` in the Google OAuth
+client. Only users listed in **Settings** can sign in.
+
+## Update
+
+Select **Check for updates** in **Settings**, then **Update**. The panel verifies
+the new program, saves a copy of its database, and restarts. Caddy keeps running.
+If the new version does not answer reliably, the previous program and database
+are restored.
+
+## Operate
+
+```sh
+systemctl status redlaunch-native
+journalctl -u redlaunch-native          # panel log
+journalctl -u redlaunch-native-update   # last update
+```
+
+If you are locked out, reset a password. This also signs out that user's
+sessions:
+
+```sh
+read -rs PASSWORD
+printf '%s\n' "$PASSWORD" | redlaunch-native user-reset-password --email you@example.com --password-stdin
+unset PASSWORD
+```
+
+| Path | Contents |
+| --- | --- |
+| `/opt/redlaunch-native/bin` | Current and previous program |
+| `/var/lib/redlaunch-native` | Panel database, session key, and the copy made before the last update |
+| `/etc/redlaunch-native.env` | Optional settings |
+
+## Uninstall
+
+This removes the panel and its data. Caddy and its last configuration stay:
+
+```sh
+systemctl disable --now redlaunch-native redlaunch-native-update
+rm /etc/systemd/system/redlaunch-native.service /etc/systemd/system/redlaunch-native-update.service
+systemctl daemon-reload
+rm -r /opt/redlaunch-native /var/lib/redlaunch-native
+rm -f /usr/local/bin/redlaunch-native /etc/redlaunch-native.env
+```
