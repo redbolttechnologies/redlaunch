@@ -14,6 +14,23 @@ the host's Docker socket.
 > trusted management host, restrict access to its web interface, and authorize
 > only trusted accounts.
 
+## Server without Docker
+
+[Redlaunch Native](docs/redlaunch-native.md) is a separate panel for a VPS or LXC
+container without Docker. It runs applications as systemd services, installs
+Caddy, language runtimes, and PostgreSQL, MariaDB, or MySQL, and is installed as
+root:
+
+```sh
+apt-get install -y curl
+curl -fsSLO https://raw.githubusercontent.com/redbolttechnologies/redlaunch/master/install-native.sh
+bash install-native.sh
+```
+
+Read the [Redlaunch Native guide](docs/redlaunch-native.md) for its requirements.
+Do not install both panels on one server. The rest of this page describes
+Redlaunch for Docker Compose.
+
 ## Documentation
 
 | Guide | What it covers |

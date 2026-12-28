@@ -24,8 +24,8 @@ Do not introduce unnecessary frameworks, abstractions, services, or dependencies
 This repository contains two applications released under the same version tag:
 
 * **Redlaunch** (`cmd/redlaunch`) manages Docker Compose applications.
-* **Redlaunch Native** (`cmd/redlaunch-native`, in development) manages a server
-  without Docker. `docs/redlaunch-native-spec.md` defines its behavior.
+* **Redlaunch Native** (`cmd/redlaunch-native`) manages a server without
+  Docker. `docs/redlaunch-native-spec.md` defines its behavior.
 
 Unless a section says otherwise, these rules apply to both. The sections
 "Docker and Compose" and "Docker resource layout and management labels", and the
