@@ -216,6 +216,9 @@ func TestWorkspace(t *testing.T) {
 		if err != nil || len(result.Rows) != 1 || result.Rows[0][0] != "x" {
 			t.Fatalf("%s: %+v, %v", database, result, err)
 		}
+		if database == "wiki" && !f.sent("DROP USER") {
+			t.Error("the temporary account was not removed")
+		}
 		for _, made := range f.calls {
 			if strings.Contains(made.line(), "secret text") {
 				t.Errorf("other users can see the statement: %s", made.line())
@@ -234,9 +237,6 @@ func TestWorkspace(t *testing.T) {
 				}
 			}
 		}
-	}
-	if !f.sent("DROP USER") && !f.sent("drop user") {
-		t.Error("the temporary account was not removed")
 	}
 	if _, err := f.Query(t.Context(), "shop", `\! id`); err == nil {
 		t.Error("a client command was accepted")
