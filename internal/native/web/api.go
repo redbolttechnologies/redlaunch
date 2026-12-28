@@ -26,25 +26,35 @@ func checksOwnOrigin(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/api/") || oauth.IsMCPPath(parseMCPResource, r.URL.Path)
 }
 
-// restartThroughAPI starts or restarts the application a token has access to.
-func (h *Handler) restartThroughAPI(w http.ResponseWriter, r *http.Request) {
+// tokenApplication returns the requested application if the token of the
+// request has access to it. Otherwise it has already answered.
+func (h *Handler) tokenApplication(w http.ResponseWriter, r *http.Request) (application.APIToken, apps.Overview, bool) {
 	token, ok := h.authenticateToken(w, r)
 	if !ok {
-		return
+		return token, apps.Overview{}, false
 	}
 	a, err := h.applications.Get(r.Context(), r.PathValue("name"))
 	if err != nil && !errors.Is(err, store.ErrApplicationNotFound) {
 		h.logger.Error("read application", "error", err)
 		writeAPI(w, http.StatusInternalServerError, "error", "The application could not be read.")
-		return
+		return token, a, false
 	}
 	// A limited token does not reveal which other applications exist.
 	if token.Scope != application.APITokenScopeManage && (err != nil || token.ApplicationID != a.ID) {
 		writeAPI(w, http.StatusForbidden, "error", "This API token has no access to this application.")
-		return
+		return token, a, false
 	}
 	if err != nil {
 		writeAPI(w, http.StatusNotFound, "error", "The application does not exist.")
+		return token, a, false
+	}
+	return token, a, true
+}
+
+// restartThroughAPI starts or restarts the application a token has access to.
+func (h *Handler) restartThroughAPI(w http.ResponseWriter, r *http.Request) {
+	token, a, ok := h.tokenApplication(w, r)
+	if !ok {
 		return
 	}
 	if err := h.applications.Restart(r.Context(), a.Name); err != nil {
@@ -82,8 +92,12 @@ func (h *Handler) authenticateToken(w http.ResponseWriter, r *http.Request) (app
 }
 
 func writeAPI(w http.ResponseWriter, status int, key, value string) {
+	writeAPIValues(w, status, map[string]string{key: value})
+}
+
+func writeAPIValues(w http.ResponseWriter, status int, values map[string]string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{key: value})
+	_ = json.NewEncoder(w).Encode(values)
 }

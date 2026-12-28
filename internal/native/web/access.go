@@ -32,7 +32,9 @@ type access struct {
 	Tokens      []application.APIToken
 	// Host is the server's public name, and Address the panel's local one.
 	Host, Address string
-	Dialog        *accessDialog
+	// Public means that the panel can be reached at Host.
+	Public bool
+	Dialog *accessDialog
 	// NewKey and NewToken were just created. They are shown only once.
 	NewKey   *apps.NewSSHKey
 	NewToken string
@@ -44,6 +46,8 @@ type accessDialog struct {
 	Action               string
 	ID                   int64
 	Name, Expires, Error string
+	// Permission of a new token is "restart" or "deploy".
+	Permission string
 }
 
 // Path is the start of the addresses that change the access.
@@ -90,6 +94,15 @@ func (a access) RestartCommand() string {
 		" 'curl -sS --fail-with-body -K - -X POST http://" + a.Address + "/api/v1/applications/" + a.Application + "/restart'"
 }
 
+// DeployCommand uploads a zip. It is empty while the panel has no domain,
+// because the API can then be reached only from the server.
+func (a access) DeployCommand() string {
+	if !a.Public {
+		return ""
+	}
+	return "printf 'header = \"Authorization: Bearer %s\"' \"$REDLAUNCH_TOKEN\" |\n  curl -sS --fail-with-body -K - -X POST -T app.zip https://" + a.Host + "/api/v1/applications/" + a.Application + "/deploy"
+}
+
 // requestedAccess opens a dialog without JavaScript.
 func requestedAccess(r *http.Request) *access {
 	switch action := r.URL.Query().Get("action"); action {
@@ -111,7 +124,7 @@ func (h *Handler) loadAccess(ctx context.Context, view *access, a apps.Overview)
 	if err != nil {
 		return nil, err
 	}
-	if view.Host = domain; domain == "" {
+	if view.Host, view.Public = domain, domain != ""; domain == "" {
 		view.Host = "YOUR_SERVER"
 	}
 	tokens, err := h.tokens.List(ctx)
@@ -168,7 +181,7 @@ func (h *Handler) revokeKey(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	h.changeAccess(w, r, "token", func(a apps.Overview, dialog *accessDialog, result *access) error {
-		input := application.APITokenInput{Scope: application.APITokenScopeManage, DisplayName: dialog.Name}
+		input := application.APITokenInput{Scope: application.APITokenScopeManage, DisplayName: dialog.Name, CanDeploy: dialog.Permission == "deploy"}
 		if a.Name != "" {
 			input.Scope, input.ApplicationID = application.APITokenScopeRun, a.ID
 		}
@@ -211,7 +224,7 @@ func (h *Handler) changeAccess(w http.ResponseWriter, r *http.Request, action st
 		return
 	}
 	id, _ := strconv.ParseInt(r.PostForm.Get("id"), 10, 64)
-	dialog := &accessDialog{Action: action, ID: id, Name: r.PostForm.Get("label"), Expires: r.PostForm.Get("expires")}
+	dialog := &accessDialog{Action: action, ID: id, Name: r.PostForm.Get("label"), Expires: r.PostForm.Get("expires"), Permission: r.PostForm.Get("permission")}
 	view, status := &access{}, http.StatusCreated
 	err := change(a, dialog, view)
 	switch {

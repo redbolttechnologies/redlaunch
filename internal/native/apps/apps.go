@@ -93,6 +93,15 @@ type Service struct {
 
 	sandboxLock sync.Mutex
 	sandbox     *Sandbox
+
+	limits archiveLimits
+	free   func(path string) (uint64, error)
+
+	// deployLock protects the names of the applications that are being
+	// deployed, and of the directories that belong to running uploads.
+	deployLock sync.Mutex
+	deploying  map[string]bool
+	uploads    map[string]bool
 }
 
 // New creates the application service.
@@ -109,7 +118,8 @@ func New(config Config) (*Service, error) {
 	if config.PortFree == nil {
 		config.PortFree = system.PortFree
 	}
-	return &Service{config: config, settle: settleTime}, nil
+	return &Service{config: config, settle: settleTime, limits: defaultLimits, free: freeSpace,
+		deploying: map[string]bool{}, uploads: map[string]bool{}}, nil
 }
 
 // Input contains the settings of an application.
@@ -343,6 +353,9 @@ func (s *Service) remove(ctx context.Context, a store.Application, deleteFiles b
 	if err := s.removeUser(ctx, UserName(a.Name)); err != nil {
 		return err
 	}
+	if err := os.RemoveAll(s.path(activeDirectory(a.Name))); err != nil {
+		return fmt.Errorf("delete an interrupted deployment: %w", err)
+	}
 	if deleteFiles {
 		if err := os.RemoveAll(folder); err != nil {
 			return fmt.Errorf("delete the files: %w", err)
@@ -382,6 +395,11 @@ func (s *Service) Restart(ctx context.Context, name string) error {
 	if err != nil || a.Type == TypeStatic {
 		return err
 	}
+	return s.start(ctx, a)
+}
+
+// start starts or restarts a service and checks that it keeps running.
+func (s *Service) start(ctx context.Context, a store.Application) error {
 	unit := unitName(a.Name)
 	if _, err := s.config.Runner.Run(ctx, "systemctl", "enable", "--quiet", unit); err != nil {
 		return fmt.Errorf("enable the application: %w", err)
@@ -526,17 +544,26 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	var failures []error
 	for _, a := range applications {
+		// This comes first, because the application's files can be missing.
+		if err := s.recoverDeployment(ctx, a); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", a.Name, err))
+			continue
+		}
 		if err := s.ensure(ctx, a); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", a.Name, err))
 		}
 	}
-	return errors.Join(failures...)
+	return errors.Join(append(failures, s.removeUploads(applications))...)
 }
 
 // change starts an operation that a closed browser tab does not interrupt.
 func (s *Service) change(ctx context.Context) (context.Context, func()) {
+	return s.changeWithin(ctx, changeTimeout)
+}
+
+func (s *Service) changeWithin(ctx context.Context, timeout time.Duration) (context.Context, func()) {
 	s.changes.Lock()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	return ctx, func() {
 		cancel()
 		s.changes.Unlock()

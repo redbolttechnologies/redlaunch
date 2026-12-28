@@ -161,6 +161,7 @@ func New(config Config) (*Handler, error) {
 		"size":       size,
 		"fileSize":   func(bytes int64) string { return size(uint64(max(bytes, 0))) },
 		"ratio":      ratio,
+		"maxUpload":  func() int { return apps.MaxArchiveSize },
 		"capitalize": func(word string) string { return strings.ToUpper(word[:1]) + word[1:] },
 		"tab": func(current, id, label string) tabLink {
 			return tabLink{ID: id, Label: label, Selected: current == id}
@@ -232,6 +233,7 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("GET /applications/{name}", h.afterSetup(h.applicationPage))
 	mux.HandleFunc("POST /applications/{name}/settings", h.afterSetup(h.updateApplication))
 	mux.HandleFunc("POST /applications/{name}/restart", h.afterSetup(h.restartApplication))
+	mux.HandleFunc("POST /applications/{name}/deploy", h.afterSetup(h.deployApplication))
 	mux.HandleFunc("POST /applications/{name}/stop", h.afterSetup(h.stopApplication))
 	mux.HandleFunc("POST /applications/{name}/delete", h.afterSetup(h.deleteApplication))
 	mux.HandleFunc("POST /applications/{name}/variables", h.afterSetup(h.setVariable))
@@ -248,6 +250,7 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("POST /settings/api-tokens", h.afterSetup(h.createToken))
 	mux.HandleFunc("POST /settings/api-tokens/revoke", h.afterSetup(h.revokeToken))
 	mux.HandleFunc("POST /api/v1/applications/{name}/restart", h.restartThroughAPI)
+	mux.HandleFunc("POST /api/v1/applications/{name}/deploy", h.deployThroughAPI)
 	mux.HandleFunc("GET /settings/proxy", h.afterSetup(h.proxySettings))
 	mux.HandleFunc("POST /settings/proxy", h.afterSetup(h.saveProxySettings))
 	mux.HandleFunc("GET /runtimes", h.afterSetup(h.runtimesPage))

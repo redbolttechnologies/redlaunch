@@ -18,6 +18,7 @@ func TestRegisterServesSharedAssetsAlongsideApplicationAssets(t *testing.T) {
 	for path, contentType := range map[string]string{
 		"/static/app.css":             "text/css",
 		"/static/htmx.min.js":         "javascript",
+		"/static/upload.js":           "javascript",
 		"/static/InterVariable.woff2": "font/woff2",
 	} {
 		response := httptest.NewRecorder()

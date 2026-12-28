@@ -1523,6 +1523,10 @@ h1 {
   font-size: 0.8125rem;
 }
 
+.application-alert[hidden] {
+  display: none;
+}
+
 .application-alert svg {
   flex: 0 0 auto;
   margin-top: 0.0625rem;

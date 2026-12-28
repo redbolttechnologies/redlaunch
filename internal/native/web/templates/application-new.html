@@ -11,7 +11,7 @@
   {{template "alerts" .}}
   <section class="service-widget">
     <div class="service-widget-body">
-      <form class="application-form" method="post" action="/applications">
+      <form class="application-form" method="post" action="/applications" enctype="multipart/form-data" data-upload-form>
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="hidden" name="type" value="{{.ApplicationForm.Type}}">
         <div class="field">
@@ -20,12 +20,23 @@
           <span class="field-help" id="application-name-help">Lowercase letters, digits, and hyphens. It names the Linux user and the directory, and cannot be changed later.</span>
         </div>
         {{template "application-fields" .ApplicationForm}}
+        <div class="field">
+          <label for="application-archive">Initial release <span class="field-label-optional">(optional)</span></label>
+          <input id="application-archive" name="archive" type="file" accept=".zip,application/zip" data-max-size="{{maxUpload}}" aria-describedby="application-archive-help">
+          <span class="field-help" id="application-archive-help">{{if eq .ApplicationForm.Type "static"}}A zip of up to 512 MB with the finished files of the site.{{else}}A zip of up to 512 MB with the finished files. The service starts right after the upload. If it needs variables first, leave this empty and upload the files later on the Deploy tab.{{end}}</span>
+        </div>
+        {{template "upload-status"}}
         <footer class="application-form-actions"><a class="button button-secondary" href="/applications">Cancel</a><button class="button button-primary" type="submit">Create</button></footer>
       </form>
     </div>
   </section>
 </section>
 {{template "layout-end" .}}
+{{end}}
+
+{{define "upload-status"}}
+<div class="application-alert" role="alert" data-upload-error hidden></div>
+<p class="field-help" data-upload-status hidden></p>
 {{end}}
 
 {{define "application-fields"}}

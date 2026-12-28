@@ -58,7 +58,7 @@
 {{$access := .}}
 <section class="service-widget" aria-labelledby="tokens-title">
   <header class="service-widget-header">
-    <div class="service-widget-heading"><h2 id="tokens-title">API tokens</h2><p>{{if .Application}}Restart this application, and nothing else.{{else}}Restart every application. Create a token on an application's Deploy tab to limit it to that application.{{end}}</p></div>
+    <div class="service-widget-heading"><h2 id="tokens-title">API tokens</h2><p>{{if .Static}}Deploy this site, and nothing else.{{else if .Application}}Restart or deploy this application, and nothing else.{{else}}Restart or deploy every application. Create a token on an application's Deploy tab to limit it to that application.{{end}}</p></div>
     <div class="service-widget-header-actions"><a class="button button-primary" href="{{.Link "token" 0}}">Create API token</a></div>
   </header>
   <div class="service-widget-body">
@@ -66,12 +66,13 @@
     <div class="service-environment-table-wrap">
       <table class="service-environment-table">
         <caption class="sr-only">API tokens</caption>
-        <thead><tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Permission</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
           {{range .Tokens}}
           <tr>
             <th scope="row">{{.DisplayName}}</th>
             <td><code>{{.Prefix}}…</code></td>
+            <td>{{if .CanDeploy}}Deploy and restart{{else}}Restart{{end}}</td>
             <td>{{if .ExpiresAt}}<code>{{.ExpiresAt.Format "2006-01-02"}}</code>{{else}}Never{{end}}</td>
             <td>{{if .LastUsedAt}}{{.LastUsedAt.Format "2006-01-02 15:04"}} UTC{{else}}Never{{end}}</td>
             <td class="application-environment-actions"><a class="button button-destructive" href="{{$access.Link "revoke-token" .ID}}">Revoke<span class="sr-only"> {{.DisplayName}}</span></a></td>
@@ -99,7 +100,15 @@
       {{else}}<p id="known-hosts">No SSH server was found on this server. Install the package <code>openssh-server</code>.</p>{{end}}
     </div>
     <div class="field">
-      <label for="deploy-commands">Commands</label>
+      <label for="zip-command">Upload a zip</label>
+      {{if .DeployCommand}}
+      <textarea id="zip-command" class="github-actions-technical" rows="2" readonly autocomplete="off" spellcheck="false">{{.DeployCommand}}</textarea>
+      <span class="field-help">Deploys <code>app.zip</code> with an API token in <code>$REDLAUNCH_TOKEN</code> that may deploy. No SSH key is needed.</span>
+      <div><button class="button button-secondary" type="button" data-copy-target="zip-command"><span>Copy command</span></button></div>
+      {{else}}<p id="zip-command">Set a domain for the panel in <a href="/settings">Settings</a> to deploy a zip from CI.</p>{{end}}
+    </div>
+    <div class="field">
+      <label for="deploy-commands">Upload with rsync</label>
       <textarea id="deploy-commands" class="github-actions-technical" rows="{{if .RestartCommand}}4{{else}}2{{end}}" readonly autocomplete="off" spellcheck="false">{{.UploadCommand}}
 {{.RestartCommand}}</textarea>
       <span class="field-help">Uploads the directory <code>dist</code> and removes files that are not in it.{{if .RestartCommand}} Then restarts the application with the API token in <code>$REDLAUNCH_TOKEN</code>.{{end}}</span>
@@ -127,6 +136,13 @@
       <div class="field"><label for="access-label">Name</label><input id="access-label" name="label" type="text" value="{{.Name}}" maxlength="100" autocomplete="off" placeholder="GitHub Actions" required></div>
       {{else}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
       {{if eq .Action "token"}}
+      <div class="field"><label for="access-permission">Permission</label>
+        <select id="access-permission" name="permission" aria-describedby="access-permission-help">
+          {{if not $access.Static}}<option value="restart">Restart</option>{{end}}
+          <option value="deploy"{{if eq .Permission "deploy"}} selected{{end}}>Deploy{{if not $access.Static}} and restart{{end}}</option>
+        </select>
+        <span class="field-help" id="access-permission-help">{{if $access.Static}}Deploying replaces the files of the site.{{else}}Deploying replaces the files, so it can run any program as the application's user.{{end}}</span>
+      </div>
       <div class="field"><label for="access-expires">Expires after</label>
         <select id="access-expires" name="expires">
           {{$expires := .Expires}}

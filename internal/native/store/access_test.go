@@ -20,7 +20,7 @@ func TestDeletingAnApplicationRemovesItsAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	expires := time.Now().Add(time.Hour)
-	limited := application.APIToken{DisplayName: "ci", Prefix: "rlr_1", ApplicationID: shop.ID, Scope: application.APITokenScopeRun, ExpiresAt: &expires, CreatedAt: time.Now()}
+	limited := application.APIToken{DisplayName: "ci", Prefix: "rlr_1", ApplicationID: shop.ID, Scope: application.APITokenScopeRun, CanDeploy: true, ExpiresAt: &expires, CreatedAt: time.Now()}
 	if _, err := database.CreateAPIToken(ctx, limited, []byte("one")); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestDeletingAnApplicationRemovesItsAccess(t *testing.T) {
 	if _, err := database.CreateAPIToken(ctx, limited, []byte("three")); err == nil {
 		t.Fatal("a limited token without an application was saved")
 	}
-	if token, err := database.GetAPITokenByHash(ctx, []byte("one")); err != nil || token.ApplicationID != shop.ID || !token.ExpiresAt.Equal(expires) {
+	if token, err := database.GetAPITokenByHash(ctx, []byte("one")); err != nil || token.ApplicationID != shop.ID || !token.CanDeploy || !token.ExpiresAt.Equal(expires) {
 		t.Fatalf("token = %+v, %v", token, err)
 	}
 	if err := database.SaveRoute(ctx, Route{ApplicationID: shop.ID, Host: "a.example.com", Path: "/", ServicePath: "/"}); err != nil {
@@ -74,7 +74,7 @@ func TestTokensSurviveTheMCPMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	tokens, err := open(t, path).ListAPITokens(t.Context())
-	if err != nil || len(tokens) != 1 || tokens[0].ID != 7 || tokens[0].ExpiresAt == nil || tokens[0].LastUsedAt != nil {
+	if err != nil || len(tokens) != 1 || tokens[0].ID != 7 || tokens[0].ExpiresAt == nil || tokens[0].LastUsedAt != nil || tokens[0].CanDeploy {
 		t.Fatalf("tokens = %+v, %v", tokens, err)
 	}
 }

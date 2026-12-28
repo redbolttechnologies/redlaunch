@@ -12,6 +12,7 @@
   <script src="/static/htmx.min.js" defer></script>
   {{if .Progress}}<script src="/static/setup.js" defer></script>{{end}}
   {{if or .Removal (eq .Active "settings" "applications" "databases")}}<script src="/static/users.js" defer></script>{{end}}
+  {{if eq .Active "applications"}}<script src="/static/upload.js" defer></script>{{end}}
   {{if or .Application .ProxySettings .Databases .Database}}<script src="/static/application-tabs.js" defer></script>{{end}}
   {{if .Database}}<script src="/static/backup-schedule.js" defer></script>{{end}}
   {{if .Workspace}}<script src="/static/database-workspace.js" defer></script>{{end}}

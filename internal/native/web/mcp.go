@@ -20,7 +20,7 @@ const (
 )
 
 const mcpInstructions = "This connection manages one Linux server without Docker. Applications are systemd services or static sites. " +
-	"Files are uploaded by the user over SSH, not through this connection. " +
+	"Files are uploaded by the user, as a zip in the panel or over SSH, not through this connection. " +
 	"Secret values and passwords are never returned. Never ask the user to paste them into the conversation. " +
 	"Installing runtimes, backups, and restores continue in the background: poll get_progress. " +
 	"Application settings, variables, and runtime updates take effect after restart_application. " +

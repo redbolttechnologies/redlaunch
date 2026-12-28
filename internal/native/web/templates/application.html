@@ -158,8 +158,23 @@
       <div class="settings-page">
       {{if .Access.NewKey}}{{template "access-new-key" .Access}}{{end}}
       {{if .Access.NewToken}}{{template "access-new-token" .Access}}{{end}}
+      <section class="service-widget" aria-labelledby="upload-title">
+        <header class="service-widget-header"><div class="service-widget-heading"><h2 id="upload-title">Upload a zip</h2><p>{{if eq $app.Type "static"}}Replaces all files of the site.{{else}}Replaces all files in <code>app</code> and {{if eq $app.State "stopped"}}starts{{else}}restarts{{end}} the application. If the new version does not keep running, the version that ran before is restored.{{end}}</p></div></header>
+        <div class="service-widget-body">
+          <form class="application-form" method="post" action="/applications/{{$app.Name}}/deploy" enctype="multipart/form-data" data-upload-form>
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <div class="field">
+              <label for="deploy-archive">Zip file</label>
+              <input id="deploy-archive" name="archive" type="file" accept=".zip,application/zip" data-max-size="{{maxUpload}}" aria-describedby="deploy-archive-help" required>
+              <span class="field-help" id="deploy-archive-help">Up to 512 MB with the finished files, because nothing is built or installed here. Files that are not in the zip are deleted from <code>app</code>. {{if eq $app.Type "service"}}The variables, secrets, and <code>data</code> are kept.{{end}}</span>
+            </div>
+            {{template "upload-status"}}
+            <footer class="application-form-actions"><button class="button button-primary" type="submit">Deploy</button></footer>
+          </form>
+        </div>
+      </section>
       {{template "access-keys" .Access}}
-      {{if eq $app.Type "service"}}{{template "access-tokens" .Access}}{{end}}
+      {{template "access-tokens" .Access}}
       {{template "access-commands" .Access}}
       </div>
     </section>

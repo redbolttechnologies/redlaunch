@@ -145,14 +145,55 @@ If Caddy does not accept a change, the previous configuration stays active.
 
 ### Deploy
 
-The panel does not build anything. Upload the finished files over SSH, then
-restart the application. The **Deploy** tab contains everything for this,
-including the exact commands:
+The panel does not build anything. Upload the finished files, either as a zip or
+over SSH. The **Deploy** tab contains everything for this, including the exact
+commands.
+
+#### Upload a zip
+
+Select the zip on the **Deploy** tab, or as the **Initial release** when you
+create an application. The panel unpacks and checks it while the current version
+keeps running, then stops the application, replaces all files in `app/`, and
+starts it. Static sites are replaced without an interruption.
+
+- Files that are not in the zip are deleted from `app/`, including those the
+  application wrote there. `data/`, the variables, and the secrets are kept.
+- If all files are inside a single folder, such as `dist/`, its contents are
+  placed directly in `app/`. Metadata added by macOS is ignored.
+- If the application was running and the new version does not keep running for the
+  first two seconds, the previous files are restored and started again. Later
+  crashes and changes to a database are not undone, and the previous files are
+  deleted after a successful start.
+- A stopped application is started. If it does not keep running, the new files stay
+  in place; the reason is in its **Logs** tab.
+- The program in the start command is made executable, because zips created on
+  Windows do not contain this information.
+- A zip can have up to 512 MB, 2 GB of unpacked files, and 100,000 entries. Links
+  must stay inside the zip. The server needs free space for the zip, the new, and
+  the previous files.
+
+A CI job can upload the zip to the panel's domain. It needs an API token with the
+permission **Deploy and restart**, but no SSH key:
+
+```sh
+printf 'header = "Authorization: Bearer %s"' "$REDLAUNCH_TOKEN" |
+  curl -sS --fail-with-body -K - -X POST -T app.zip https://panel.example.com/api/v1/applications/shop/deploy
+```
+
+The request ends when the application runs, and fails if the zip is not accepted
+or the new version does not keep running. A second deployment of the same
+application is rejected while one is running.
+
+#### Upload over SSH
+
+Use `rsync` to send only changed files, or to run commands on the server, then
+restart the application:
 
 - **SSH keys** sign in as the application's user, such as `app-shop`, without
   `sudo` rights. The private key is shown once.
-- **API tokens** restart that application, and nothing else. A token created in
-  **Settings** can restart every application. Tokens are shown once.
+- **API tokens** restart that application, or also deploy a zip to it if you select
+  that permission. A token created in **Settings** works for every application.
+  Tokens are shown once.
 
 A GitHub Actions job for an application `shop`, with the private key, the known
 hosts, and the token saved as secrets:
@@ -178,7 +219,7 @@ hosts, and the token saved as secrets:
   not keep running; the reason is in its **Logs** tab.
 - If the panel has a domain, the job can call
   `https://<panel domain>/api/v1/applications/shop/restart` directly.
-- Static sites need no restart, so they need no token.
+- Static sites need no restart, so they need no token for `rsync`.
 - Commands run over SSH use the selected runtime, for example
   `ssh app-shop@203.0.113.10 'cd app && bun install'`. Tools keep their caches in
   `data/`, because the home directory itself is read-only.

@@ -22,6 +22,8 @@ type Applications interface {
 	List(context.Context) ([]apps.Overview, error)
 	Get(ctx context.Context, name string) (apps.Overview, error)
 	Create(ctx context.Context, name, kind string, input apps.Input) (store.Application, error)
+	CreateFrom(ctx context.Context, name, kind string, input apps.Input, archive io.Reader) (store.Application, apps.Deployment, error)
+	Deploy(ctx context.Context, name string, archive io.Reader) (apps.Deployment, error)
 	Update(ctx context.Context, name string, input apps.Input) error
 	Delete(ctx context.Context, name string, deleteFiles bool) error
 	Restart(ctx context.Context, name string) error
@@ -85,16 +87,18 @@ type tabLink struct {
 type variableLink struct{ Application, Tab, Name string }
 
 var applicationNotices = map[string]string{
-	"created":  "The application was created. Upload its files to finish.",
-	"saved":    "The settings were saved.",
-	"started":  "The application is running.",
-	"stopped":  "The application was stopped. It stays stopped after a reboot.",
-	"variable": "The environment was changed.",
-	"route":    "The domains were changed. Caddy requests a certificate as soon as the DNS record points to this server.",
-	"unrouted": "The domain was removed.",
-	"proxy":    "The proxy settings were saved.",
-	"deleted":  "The application was deleted.",
-	"kept":     "The application was deleted. Its files were kept and belong to root.",
+	"created":         "The application was created. Upload its files to finish.",
+	"saved":           "The settings were saved.",
+	"started":         "The application is running.",
+	"stopped":         "The application was stopped. It stays stopped after a reboot.",
+	"deployed":        "The files were deployed.",
+	"deployed-folder": "The files were deployed. The zip contained a single folder, so its contents were placed directly in the application's directory.",
+	"variable":        "The environment was changed.",
+	"route":           "The domains were changed. Caddy requests a certificate as soon as the DNS record points to this server.",
+	"unrouted":        "The domain was removed.",
+	"proxy":           "The proxy settings were saved.",
+	"deleted":         "The application was deleted.",
+	"kept":            "The application was deleted. Its files were kept and belong to root.",
 }
 
 func (h *Handler) applicationsPage(w http.ResponseWriter, r *http.Request) {
@@ -133,17 +137,22 @@ func (h *Handler) writeNewApplication(w http.ResponseWriter, r *http.Request, st
 }
 
 func (h *Handler) createApplication(w http.ResponseWriter, r *http.Request) {
-	if !h.validForm(w, r) {
+	archive, ok := h.uploadForm(w, r)
+	if !ok {
 		return
 	}
 	form := applicationForm{Name: r.PostForm.Get("name"), Type: r.PostForm.Get("type"), Input: applicationInput(r)}
+	if archive != nil {
+		h.createDeployed(w, r, form, archive)
+		return
+	}
 	created, err := h.applications.Create(r.Context(), form.Name, form.Type, form.Input)
 	if err != nil {
 		status, message := h.applicationError(err)
-		h.writeNewApplication(w, r, status, form, message)
+		refuseUpload(w, r, nil, status, message, func() { h.writeNewApplication(w, r, status, form, message) })
 		return
 	}
-	http.Redirect(w, r, applicationURL(created.Name, "overview", "created"), http.StatusSeeOther)
+	finishUpload(w, r, applicationURL(created.Name, "overview", "created"))
 }
 
 func applicationInput(r *http.Request) apps.Input {
@@ -176,7 +185,7 @@ func (h *Handler) applicationPage(w http.ResponseWriter, r *http.Request) {
 	case "delete-variable":
 		view.Dialog = &applicationDialog{Action: "delete-variable", Secret: secret, Key: key}
 	}
-	h.writeApplication(w, r, http.StatusOK, page{Notice: applicationNotices[query.Get("done")], Access: requestedAccess(r)}, view)
+	h.writeApplication(w, r, http.StatusOK, page{Notice: applicationNotices[query.Get("done")], Error: deploymentProblems[query.Get("done")], Access: requestedAccess(r)}, view)
 }
 
 func (h *Handler) writeApplication(w http.ResponseWriter, r *http.Request, status int, data page, view applicationPage) {
@@ -333,6 +342,10 @@ func (h *Handler) applicationError(err error) (int, string) {
 		return http.StatusBadRequest, input.Message
 	case errors.Is(err, store.ErrApplicationNotFound):
 		return http.StatusNotFound, "This application does not exist anymore."
+	case errors.Is(err, apps.ErrDeploying):
+		return http.StatusConflict, "This application is already being deployed. Try again when that has finished."
+	case errors.Is(err, apps.ErrUpload):
+		return http.StatusBadRequest, "The upload was interrupted. Nothing was changed."
 	case errors.Is(err, apps.ErrStopped):
 		h.logger.Warn("start application", "error", err)
 		return http.StatusConflict, "The application was started but does not keep running. Check that its files are uploaded and that the start command is correct. It is started again every few seconds until you stop it."

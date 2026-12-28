@@ -58,9 +58,12 @@ type APIToken struct {
 	Prefix        string
 	ApplicationID int64
 	Scope         string
-	CreatedAt     time.Time
-	ExpiresAt     *time.Time
-	LastUsedAt    *time.Time
+	// CanDeploy also allows replacing an application's files. Only Redlaunch
+	// Native uses it.
+	CanDeploy  bool
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	LastUsedAt *time.Time
 }
 
 // APITokenInput carries the operator-supplied values for token creation.
@@ -70,6 +73,7 @@ type APITokenInput struct {
 	Scope         string
 	DisplayName   string
 	ApplicationID int64
+	CanDeploy     bool
 	ExpiresInDays int
 }
 

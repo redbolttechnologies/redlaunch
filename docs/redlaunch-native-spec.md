@@ -27,7 +27,8 @@ discussed beforehand. See also the
 - Creating or managing containers, and managing more than one server
 - Alpine Linux, or any system without systemd
 - Servers behind NAT where ports 80 and 443 are not reachable
-- Git pull, builds run by the panel, release directories, and application rollback
+- Git pull, builds run by the panel, release directories, and rollback to an
+  earlier release. Only a failed zip deployment is undone
 - Multiple processes in one application, and scheduled application jobs
 - Running MariaDB and MySQL on the same server
 - Automated major database upgrades
@@ -212,7 +213,31 @@ reused user ID.
 
 ## Deployment
 
-Files are uploaded by the user or CI. The panel does not build anything.
+Files are uploaded by the user or CI, as a zip or over SSH. The panel does not
+build anything.
+
+### Zip upload
+
+A zip is uploaded on the application's page, when an application is created, or
+through the API. It replaces everything in `app/` and nothing else.
+
+- The zip is received and unpacked in `applications/.deployments`, which only root
+  can read. It is not trusted: unsafe paths, links that lead outside, and special
+  files reject the whole upload. The size, unpacked size, and number of entries
+  are limited, and free disk space is checked before unpacking.
+- A single top-level folder is left out. The result says so.
+- The service is stopped before its files are replaced, and always started
+  afterwards. If it was running before and the new version does not keep running,
+  the previous files are restored and started. Otherwise the new files stay.
+- An interrupted replacement is undone when the panel starts again.
+- One application is deployed only once at a time. The upload can be cancelled;
+  once it is complete, the deployment finishes without the client.
+- API tokens need a separate permission to deploy, because it runs new code. Tokens
+  created before it existed can only restart.
+- The panel keeps no history of deployments, since those made over SSH would be
+  missing. MCP offers no uploads.
+
+### Upload over SSH
 
 1. Upload to the application directory with `rsync` over SSH, as the
    application's user.

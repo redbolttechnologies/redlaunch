@@ -106,6 +106,7 @@ func (s *Service) Create(ctx context.Context, input application.APITokenInput) (
 		Prefix:        plaintext[:application.APITokenPrefixLength],
 		ApplicationID: input.ApplicationID,
 		Scope:         scope,
+		CanDeploy:     input.CanDeploy,
 		CreatedAt:     now,
 	}
 	if input.ExpiresInDays > 0 {

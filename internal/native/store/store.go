@@ -195,6 +195,8 @@ var migrations = []string{
 		superseded_at TEXT NOT NULL
 	);
 	CREATE INDEX oauth_superseded_by_grant ON oauth_superseded_refresh_tokens (grant_id);`,
+	// Tokens that already exist may still only restart.
+	`ALTER TABLE api_tokens ADD COLUMN can_deploy INTEGER NOT NULL DEFAULT 0 CHECK (can_deploy IN (0, 1));`,
 }
 
 // Open opens the database, creating and migrating it when necessary.

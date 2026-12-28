@@ -19,6 +19,9 @@ import (
 type fakeApplications struct {
 	calls []string
 	err   error
+	// created means that only the deployment of a new application fails.
+	created    bool
+	deployment apps.Deployment
 }
 
 func (f *fakeApplications) call(format string, args ...any) error {
@@ -42,6 +45,18 @@ func (f *fakeApplications) Get(ctx context.Context, name string) (apps.Overview,
 }
 func (f *fakeApplications) Create(_ context.Context, name, kind string, input apps.Input) (store.Application, error) {
 	return store.Application{Name: name}, f.call("create %s %s %+v", name, kind, input)
+}
+func (f *fakeApplications) CreateFrom(_ context.Context, name, kind string, input apps.Input, archive io.Reader) (store.Application, apps.Deployment, error) {
+	contents, _ := io.ReadAll(archive)
+	err := f.call("create %s %s %+v from %s", name, kind, input, contents)
+	if err != nil && !f.created {
+		return store.Application{}, apps.Deployment{}, err
+	}
+	return store.Application{Name: name}, f.deployment, err
+}
+func (f *fakeApplications) Deploy(_ context.Context, name string, archive io.Reader) (apps.Deployment, error) {
+	contents, _ := io.ReadAll(archive)
+	return f.deployment, f.call("deploy %s %s", name, contents)
 }
 func (f *fakeApplications) Update(_ context.Context, name string, input apps.Input) error {
 	return f.call("update %s %+v", name, input)
@@ -107,10 +122,10 @@ func TestApplicationPages(t *testing.T) {
 		"/applications/shop?tab=domains&action=route":                  {"Add domain</h2>"},
 		"/applications/shop?tab=domains&action=route&id=4":             {"Edit domain</h2>", `name="route_id" value="4"`, `value="/api"`},
 		"/applications/shop?tab=domains&action=delete-route&id=4":      {"Remove domain</h2>"},
-		"/applications/shop?tab=deploy":                                {"&lt;b&gt;ci", "SHA256:abc", "YOUR_SERVER ssh-ed25519 HOSTKEY", "app-shop@YOUR_SERVER:app/", "/api/v1/applications/shop/restart"},
+		"/applications/shop?tab=deploy":                                {"&lt;b&gt;ci", "SHA256:abc", "YOUR_SERVER ssh-ed25519 HOSTKEY", "app-shop@YOUR_SERVER:app/", "/api/v1/applications/shop/restart", `action="/applications/shop/deploy"`, "Set a domain for the panel"},
 		"/applications/shop?tab=deploy&action=key":                     {"Create SSH key</h2>", `action="/applications/shop/ssh-keys"`},
 		"/applications/shop?tab=deploy&action=revoke-key&id=3":         {"Revoke SSH key</h2>", `name="id" value="3"`},
-		"/applications/shop?tab=deploy&action=token":                   {"Create API token</h2>", `action="/applications/shop/api-tokens"`},
+		"/applications/shop?tab=deploy&action=token":                   {"Create API token</h2>", `action="/applications/shop/api-tokens"`, `<option value="restart">`, `<option value="deploy">`},
 		"/settings?action=token":                                       {"Create API token</h2>", `action="/settings/api-tokens"`},
 		"/applications/shop/proxy":                                     {"Override the defaults", `value="&lt;i&gt;&#34;x"`},
 		"/settings/proxy":                                              {"Proxy defaults</h1>"},
@@ -129,8 +144,10 @@ func TestApplicationPages(t *testing.T) {
 	}
 	if body := b.do(http.MethodGet, "/applications/docs", nil).Body.String(); strings.Contains(body, "Secrets") || strings.Contains(body, "/docs/restart") {
 		t.Error("a static site has service controls")
-	} else if strings.Contains(body, "API tokens") || strings.Contains(body, "/restart") {
+	} else if strings.Contains(body, "/restart") {
 		t.Error("a static site offers restarts")
+	} else if !strings.Contains(body, `action="/applications/docs/deploy"`) || !strings.Contains(body, "API tokens") {
+		t.Error("a static site cannot be deployed")
 	}
 	if body := b.do(http.MethodGet, "/applications/shop?tab=deploy&action=revoke-key&id=9", nil).Body.String(); strings.Contains(body, "<dialog") {
 		t.Error("an unknown key can be revoked")

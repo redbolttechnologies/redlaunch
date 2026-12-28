@@ -65,7 +65,7 @@ func (s *Store) DeleteSSHKey(ctx context.Context, applicationID, id int64) error
 	return nil
 }
 
-const selectTokens = `SELECT id, display_name, prefix, COALESCE(application_id, 0), scope, created_at, COALESCE(expires_at, ''), COALESCE(last_used_at, '') FROM api_tokens`
+const selectTokens = `SELECT id, display_name, prefix, COALESCE(application_id, 0), scope, can_deploy, created_at, COALESCE(expires_at, ''), COALESCE(last_used_at, '') FROM api_tokens`
 
 // ListAPITokens returns the tokens that a user created, oldest first. Access
 // tokens of MCP connections and all verifiers are left out.
@@ -98,7 +98,7 @@ func (s *Store) GetAPITokenByHash(ctx context.Context, hash []byte) (application
 func scanToken(row interface{ Scan(...any) error }) (application.APIToken, error) {
 	var token application.APIToken
 	var createdAt, expiresAt, lastUsedAt string
-	if err := row.Scan(&token.ID, &token.DisplayName, &token.Prefix, &token.ApplicationID, &token.Scope, &createdAt, &expiresAt, &lastUsedAt); err != nil {
+	if err := row.Scan(&token.ID, &token.DisplayName, &token.Prefix, &token.ApplicationID, &token.Scope, &token.CanDeploy, &createdAt, &expiresAt, &lastUsedAt); err != nil {
 		return application.APIToken{}, fmt.Errorf("read API token: %w", err)
 	}
 	var err error
@@ -139,9 +139,9 @@ func insertToken(ctx context.Context, database oauthstore.Execer, token applicat
 		return at.UTC().Format(time.RFC3339Nano)
 	}
 	result, err := database.ExecContext(ctx, `
-		INSERT INTO api_tokens (display_name, prefix, token_hash, application_id, scope, created_at, expires_at, last_used_at)
-		VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?)`,
-		token.DisplayName, token.Prefix, hash, token.ApplicationID, token.Scope, token.CreatedAt.UTC().Format(time.RFC3339Nano), optional(token.ExpiresAt), optional(token.LastUsedAt))
+		INSERT INTO api_tokens (display_name, prefix, token_hash, application_id, scope, can_deploy, created_at, expires_at, last_used_at)
+		VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?)`,
+		token.DisplayName, token.Prefix, hash, token.ApplicationID, token.Scope, token.CanDeploy, token.CreatedAt.UTC().Format(time.RFC3339Nano), optional(token.ExpiresAt), optional(token.LastUsedAt))
 	if err != nil {
 		return application.APIToken{}, fmt.Errorf("create API token: %w", err)
 	}
