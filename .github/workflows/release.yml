@@ -69,6 +69,11 @@ jobs:
       - name: Scan Linux arm64 release binary
         run: make vulncheck-linux LINUX_ARCH=arm64
 
+      - name: Build and scan Redlaunch Native binaries
+        run: |
+          make vulncheck-linux-native LINUX_ARCH=amd64
+          make vulncheck-linux-native LINUX_ARCH=arm64
+
       # The manager and updater helper containers run as root and create 0700
       # state under the bind-mounted projects root, which the test process reads
       # directly. Run as root with private Go caches so the runner's own caches
@@ -187,8 +192,31 @@ jobs:
               assert image["image_id"].startswith("sha256:") and len(image["image_id"]) == 71, image
               assert len(image["sha256"]) == 64, image
           PY
+          # Redlaunch installations validate redlaunch-release.json strictly, so
+          # Redlaunch Native has a manifest of its own.
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          binaries = {}
+          for arch in ("amd64", "arm64"):
+              asset = f"redlaunch-native-linux-{arch}"
+              digest = hashlib.sha256(Path("bin", asset).read_bytes()).hexdigest()
+              binaries[arch] = {"asset": asset, "sha256": digest}
+          manifest = {
+              "version": os.environ["VERSION"],
+              "commit": os.environ["COMMIT"],
+              "contract": 1,
+              "binaries": binaries,
+          }
+          Path("bin/redlaunch-native-release.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
           cd bin
           sha256sum \
+            redlaunch-native-linux-amd64 \
+            redlaunch-native-linux-arm64 \
+            redlaunch-native-release.json \
             redlaunch-linux-amd64.tar.gz \
             redlaunch-linux-arm64.tar.gz \
             redlaunch-image-linux-amd64.tar.gz \
@@ -206,6 +234,9 @@ jobs:
           retention-days: 30
           if-no-files-found: error
           path: |
+            bin/redlaunch-native-linux-amd64
+            bin/redlaunch-native-linux-arm64
+            bin/redlaunch-native-release.json
             bin/redlaunch-linux-amd64.tar.gz
             bin/redlaunch-linux-arm64.tar.gz
             bin/redlaunch-image-linux-amd64.tar.gz

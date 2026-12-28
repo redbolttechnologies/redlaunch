@@ -1,4 +1,4 @@
-.PHONY: build test integration update-acceptance lint fmt fmt-check secret-scan run setup update linux-build vulncheck-linux vulncheck-linux-arm64 compose-config docker-build image-identity release-check release minor-release major-release clean add-authorized-email auth-add-email
+.PHONY: build linux-build-native vulncheck-linux-native test integration update-acceptance lint fmt fmt-check secret-scan run setup update linux-build vulncheck-linux vulncheck-linux-arm64 compose-config docker-build image-identity release-check release minor-release major-release clean add-authorized-email auth-add-email
 
 BINARY := bin/redlaunch
 GO_VERSION := 1.26.11
@@ -8,6 +8,7 @@ GO_PACKAGES := ./cmd/... ./internal/...
 GOVULNCHECK_VERSION := v1.8.0
 LINUX_ARCH ?= amd64
 LINUX_BINARY := bin/redlaunch-linux-$(LINUX_ARCH)
+NATIVE_LINUX_BINARY := bin/redlaunch-native-linux-$(LINUX_ARCH)
 IMAGE := redlaunch:local
 IMAGE_IDENTITY := bin/redlaunch-image.identity
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -44,6 +45,13 @@ linux-build: ## Build the production Linux binary and record module/toolchain id
 	# fully stripped (-s) artifact produces false-positive package findings.
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(LINUX_ARCH) $(GO) build -trimpath -ldflags="-w $(VERSION_LDFLAGS)" -o $(LINUX_BINARY) ./cmd/redlaunch
 	$(GO) version -m $(LINUX_BINARY) > $(LINUX_BINARY).buildinfo
+
+linux-build-native: ## Build the production Redlaunch Native binary
+	mkdir -p bin
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(LINUX_ARCH) $(GO) build -trimpath -ldflags="-w $(VERSION_LDFLAGS)" -o $(NATIVE_LINUX_BINARY) ./cmd/redlaunch-native
+
+vulncheck-linux-native: linux-build-native ## Scan the compiled Redlaunch Native binary
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) -mode=binary $(NATIVE_LINUX_BINARY)
 
 vulncheck-linux: linux-build ## Scan the compiled Linux release artifact
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) -mode=binary $(LINUX_BINARY)
@@ -82,7 +90,7 @@ image-identity: docker-build ## Record the local release image ID, digests, and 
 update-acceptance: ## Run opt-in disposable A -> B -> C update checks against real Docker
 	REDLAUNCH_UPDATE_INTEGRATION=1 $(GO) test -race -count=1 -run '^TestReleaseUpdateAcceptance$$' -v ./internal/service
 
-release-check: test integration lint fmt-check secret-scan vulncheck-linux vulncheck-linux-arm64 compose-config update-acceptance image-identity ## Run the release gate
+release-check: test integration lint fmt-check secret-scan vulncheck-linux vulncheck-linux-arm64 vulncheck-linux-native compose-config update-acceptance image-identity ## Run the release gate
 
 release: ## Tag and push the next patch release (e.g. v2.1.165 -> v2.1.166)
 	bash scripts/release.sh patch
