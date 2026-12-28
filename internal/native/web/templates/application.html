@@ -37,6 +37,8 @@
       {{template "application-tab" (tab $app.Tab "variables" "Variables")}}
       {{template "application-tab" (tab $app.Tab "secrets" "Secrets")}}
       {{end}}
+      {{template "application-tab" (tab $app.Tab "domains" "Domains")}}
+      {{if eq $app.Type "service"}}{{template "application-tab" (tab $app.Tab "logs" "Logs")}}{{end}}
       {{template "application-tab" (tab $app.Tab "settings" "Settings")}}
     </div>
 
@@ -53,6 +55,7 @@
                 <tr><th scope="row">Runtime</th><td>{{if $app.Runtime}}<code>{{$app.Runtime}} {{$app.Line}}</code>{{else}}None{{end}}</td></tr>
                 <tr><th scope="row">Start command</th><td><code>{{$app.Command}}</code></td></tr>
                 {{end}}
+                <tr><th scope="row">Domains</th><td>{{range $app.Routes}}<div><a href="https://{{.Host}}{{.Path}}" target="_blank" rel="noopener noreferrer"><code>{{.Host}}{{if ne .Path "/"}}{{.Path}}{{end}}</code></a></div>{{else}}None{{end}}</td></tr>
                 <tr><th scope="row">Local address</th><td><code>127.0.0.1:{{$app.Port}}</code></td></tr>
                 <tr><th scope="row">Linux user</th><td><code>{{$app.User}}</code></td></tr>
                 <tr><th scope="row">Upload directory</th><td><code>{{$app.Directory}}/app</code></td></tr>
@@ -113,6 +116,61 @@
     </section>
     {{end}}
 
+    <section class="application-tab-panel" id="domains-panel" role="tabpanel" aria-labelledby="domains-tab" tabindex="0"{{if ne $app.Tab "domains"}} hidden{{end}}>
+      <section class="service-widget" aria-labelledby="domains-title">
+        <header class="service-widget-header">
+          <div class="service-widget-heading"><h2 id="domains-title">Domains</h2><p>Public addresses of this application. Point the domain's DNS record to this server first.</p></div>
+          <div class="service-widget-header-actions">
+            <a class="button button-secondary" href="/applications/{{$app.Name}}/proxy">Proxy settings</a>
+            <a class="button button-primary" href="/applications/{{$app.Name}}?tab=domains&amp;action=route">Add domain</a>
+          </div>
+        </header>
+        <div class="service-widget-body">
+          {{if $app.Routes}}
+          <div class="service-environment-table-wrap">
+            <table class="service-environment-table">
+              <caption class="sr-only">Domains of {{$app.Name}}</caption>
+              <thead><tr><th scope="col">Domain</th><th scope="col">Path</th><th scope="col">Application path</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {{range $app.Routes}}
+                <tr>
+                  <th scope="row"><a href="https://{{.Host}}{{.Path}}" target="_blank" rel="noopener noreferrer"><code>{{.Host}}</code></a></th>
+                  <td><code>{{.Path}}</code></td>
+                  <td><code>{{.ServicePath}}</code></td>
+                  <td class="application-environment-actions">
+                    <div class="application-environment-action-group">
+                      <a class="button button-secondary" href="/applications/{{$app.Name}}?tab=domains&amp;action=route&amp;id={{.ID}}">Edit<span class="sr-only"> {{.Host}}{{.Path}}</span></a>
+                      <a class="button button-destructive" href="/applications/{{$app.Name}}?tab=domains&amp;action=delete-route&amp;id={{.ID}}">Remove<span class="sr-only"> {{.Host}}{{.Path}}</span></a>
+                    </div>
+                  </td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          {{else}}<p>No domains are configured. The application can be reached only from this server.</p>{{end}}
+        </div>
+      </section>
+    </section>
+
+    {{if eq $app.Type "service"}}
+    <section class="application-tab-panel" id="logs-panel" role="tabpanel" aria-labelledby="logs-tab" tabindex="0"{{if ne $app.Tab "logs"}} hidden{{end}}>
+      <section class="service-widget" aria-labelledby="logs-title">
+        <header class="service-widget-header">
+          <div class="service-widget-heading"><h2 id="logs-title">Logs</h2><p>The newest 1,000 lines.</p></div>
+          <div class="service-log-actions" role="group" aria-label="Log actions">
+            <a class="button button-secondary service-log-action" href="/applications/{{$app.Name}}?tab=logs">Refresh</a>
+            <a class="button button-secondary service-log-action" href="/applications/{{$app.Name}}/logs" download>Download all</a>
+          </div>
+        </header>
+        <div class="service-widget-body">
+          {{if $app.Logs}}<ol class="service-logs" tabindex="0" aria-label="Log lines">{{range $app.Logs}}<li><code>{{.}}</code></li>{{end}}</ol>
+          {{else}}<div class="service-widget-empty" role="status"><p>Nothing has been logged yet.</p></div>{{end}}
+        </div>
+      </section>
+    </section>
+    {{end}}
+
     <section class="application-tab-panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab" tabindex="0"{{if ne $app.Tab "settings"}} hidden{{end}}>
       <section class="service-widget" aria-labelledby="settings-title">
         <header class="service-widget-header"><div class="service-widget-heading"><h2 id="settings-title">Settings</h2></div></header>
@@ -127,7 +185,7 @@
       <section class="application-danger-zone" aria-labelledby="danger-zone-title">
         <header class="application-danger-zone-header"><div><h3 id="danger-zone-title">Danger zone</h3></div></header>
         <div class="application-danger-zone-action">
-          <div class="application-danger-zone-copy"><h4>Delete application</h4><p>Stops the application and removes its Linux user. You choose what happens to the files.</p></div>
+          <div class="application-danger-zone-copy"><h4>Delete application</h4><p>Stops the application and removes its domains and Linux user. You choose what happens to the files.</p></div>
           <a class="button button-destructive" href="/applications/{{$app.Name}}?tab=settings&amp;action=delete">Delete application</a>
         </div>
       </section>
@@ -150,6 +208,33 @@
     </form>
   </div>
 </dialog>
+{{else if eq .Action "route"}}
+<dialog class="application-dialog" data-user-dialog="route" open aria-modal="true" aria-labelledby="route-dialog-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="route-dialog-title">{{if .Route.ID}}Edit domain{{else}}Add domain{{end}}</h2></div></header>
+    <form class="application-form" method="post" action="/applications/{{$app.Name}}/routes">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      {{if .Route.ID}}<input type="hidden" name="route_id" value="{{.Route.ID}}">{{end}}
+      {{if .Error}}<div class="application-alert application-dialog-alert" role="alert">{{.Error}}</div>{{end}}
+      <div class="field"><label for="route-host">Domain</label><input id="route-host" name="host" type="text" value="{{.Route.Host}}" maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="www.example.com" required></div>
+      <div class="field"><label for="route-path">Path</label><input id="route-path" name="path" type="text" value="{{.Route.Path}}" maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="route-path-help"><span class="field-help" id="route-path-help">Requests below this path go to the application. Use <code>/</code> for the whole domain.</span></div>
+      <div class="field"><label for="route-service-path">Application path</label><input id="route-service-path" name="service_path" type="text" value="{{.Route.ServicePath}}" maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="route-service-path-help"><span class="field-help" id="route-service-path-help">Replaces the path above before the application sees the request.</span></div>
+      <footer class="application-form-actions"><a class="button button-secondary" href="/applications/{{$app.Name}}?tab=domains" data-user-close>Cancel</a><button class="button button-primary" type="submit">Save</button></footer>
+    </form>
+  </div>
+</dialog>
+{{else if eq .Action "delete-route"}}
+<dialog class="application-dialog" data-user-dialog="delete-route" open aria-modal="true" aria-labelledby="route-delete-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="route-delete-title">Remove domain</h2><p>Stop serving <code>{{.Route.Host}}{{.Route.Path}}</code>? The application keeps running.</p></div></header>
+    <form class="application-form" method="post" action="/applications/{{$app.Name}}/routes/delete">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      <input type="hidden" name="route_id" value="{{.Route.ID}}">
+      {{if .Error}}<div class="application-alert application-dialog-alert" role="alert">{{.Error}}</div>{{end}}
+      <footer class="application-form-actions"><a class="button button-secondary" href="/applications/{{$app.Name}}?tab=domains" data-user-close>Cancel</a><button class="button button-destructive" type="submit">Remove domain</button></footer>
+    </form>
+  </div>
+</dialog>
 {{else if eq .Action "delete-variable"}}
 <dialog class="application-dialog" data-user-dialog="delete-variable" open aria-modal="true" aria-labelledby="variable-delete-title">
   <div class="application-dialog-panel">
@@ -166,7 +251,7 @@
 {{else}}
 <dialog class="application-dialog" data-user-dialog="delete" open aria-modal="true" aria-labelledby="application-delete-title">
   <div class="application-dialog-panel">
-    <header class="application-dialog-header"><div><h2 id="application-delete-title">Delete {{$app.Name}}</h2><p>This stops the application and removes the Linux user <code>{{$app.User}}</code>. It cannot be undone.</p></div></header>
+    <header class="application-dialog-header"><div><h2 id="application-delete-title">Delete {{$app.Name}}</h2><p>This stops the application and removes its domains and the Linux user <code>{{$app.User}}</code>. It cannot be undone.</p></div></header>
     <form class="application-form" method="post" action="/applications/{{$app.Name}}/delete">
       <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
       <div class="field">

@@ -25,6 +25,7 @@ import (
 	"redlaunch/internal/application"
 	redlaunchauth "redlaunch/internal/auth"
 	systemmetrics "redlaunch/internal/metrics"
+	"redlaunch/internal/proxyform"
 	"redlaunch/internal/service"
 	"redlaunch/internal/version"
 	"redlaunch/internal/webassets"
@@ -5823,7 +5824,7 @@ func (h *Handler) writeApplicationDetailsPage(w http.ResponseWriter, r *http.Req
 				data.ProxySettings.Error = "Proxy settings could not be read. Refresh the page and try again."
 				h.logger.Error("read application proxy settings", "application_id", data.Application.ID, "error", err)
 			} else {
-				data.ProxySettings.Categories = proxyPolicyCategories(policy, global)
+				data.ProxySettings.Categories = proxyform.Categories(policy, global)
 			}
 		}
 	}

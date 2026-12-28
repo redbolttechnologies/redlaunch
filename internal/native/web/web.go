@@ -21,6 +21,7 @@ import (
 	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/proxy"
 	"redlaunch/internal/native/runtimes"
+	"redlaunch/internal/native/store"
 	"redlaunch/internal/native/update"
 	"redlaunch/internal/version"
 	"redlaunch/internal/webassets"
@@ -37,6 +38,11 @@ type Proxy interface {
 	Progress() (job.Progress, bool)
 	Domain(context.Context) (string, error)
 	SetDomain(ctx context.Context, domain string) error
+	Routes(ctx context.Context, applicationID int64) ([]store.Route, error)
+	SaveRoute(context.Context, store.Route) error
+	DeleteRoute(ctx context.Context, applicationID, id int64) error
+	Settings(ctx context.Context, applicationID int64) (own, defaults application.ProxySettings, err error)
+	SaveSettings(ctx context.Context, applicationID int64, settings application.ProxySettings) error
 }
 
 // Metrics collects the dashboard's resource usage.
@@ -101,6 +107,7 @@ type page struct {
 	Sandbox         apps.Sandbox
 	ApplicationForm applicationForm
 	Application     *applicationPage
+	ProxySettings   *proxySettingsPage
 }
 
 // progress is the dialog that follows a background operation.
@@ -193,6 +200,13 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("POST /applications/{name}/delete", h.afterSetup(h.deleteApplication))
 	mux.HandleFunc("POST /applications/{name}/variables", h.afterSetup(h.setVariable))
 	mux.HandleFunc("POST /applications/{name}/variables/delete", h.afterSetup(h.deleteVariable))
+	mux.HandleFunc("GET /applications/{name}/logs", h.afterSetup(h.downloadLogs))
+	mux.HandleFunc("POST /applications/{name}/routes", h.afterSetup(h.saveRoute))
+	mux.HandleFunc("POST /applications/{name}/routes/delete", h.afterSetup(h.deleteRoute))
+	mux.HandleFunc("GET /applications/{name}/proxy", h.afterSetup(h.proxySettings))
+	mux.HandleFunc("POST /applications/{name}/proxy", h.afterSetup(h.saveProxySettings))
+	mux.HandleFunc("GET /settings/proxy", h.afterSetup(h.proxySettings))
+	mux.HandleFunc("POST /settings/proxy", h.afterSetup(h.saveProxySettings))
 	mux.HandleFunc("GET /runtimes", h.afterSetup(h.runtimesPage))
 	mux.HandleFunc("POST /runtimes/check", h.afterSetup(h.checkRuntimes))
 	mux.HandleFunc("POST /runtimes/install", h.afterSetup(h.installRuntime))
@@ -341,6 +355,7 @@ var notices = map[string]string{
 	"user":     "The user was created.",
 	"password": "The password was changed.",
 	"deleted":  "The user was deleted.",
+	"proxy":    "The proxy defaults were saved.",
 }
 
 func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request) {
@@ -354,6 +369,8 @@ func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings?saved=domain", http.StatusSeeOther)
 	case errors.Is(err, proxy.ErrDomainInvalid):
 		h.writeSettings(w, r, http.StatusBadRequest, page{Domain: domain, Error: domainError})
+	case errors.Is(err, proxy.ErrHostInUse):
+		h.writeSettings(w, r, http.StatusBadRequest, page{Domain: domain, Error: "An application already uses this domain."})
 	default:
 		h.logger.Error("save panel domain", "error", err)
 		h.writeSettings(w, r, http.StatusBadGateway, page{Domain: domain, Error: "Caddy did not accept the change. The previous configuration is still active."})

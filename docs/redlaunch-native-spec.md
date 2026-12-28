@@ -1,7 +1,7 @@
 # Spec: Redlaunch Native
 
-**Status:** Accepted. Phases 0 to 3 are complete. Applications,
-databases, and MCP do not exist yet. See the
+**Status:** Accepted. Phases 0 to 3 are complete, and phase 4 is
+in progress. Databases and MCP do not exist yet. See the
 [operator guide](redlaunch-native.md) for what is available.
 
 Redlaunch Native is a small control panel for a single Linux VPS that does not

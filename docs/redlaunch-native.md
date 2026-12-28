@@ -95,6 +95,9 @@ Each application gets a Linux user and a directory:
   never displayed again. The application can read both files but not change them.
 - **Restart.** Settings, variables, and runtime updates take effect with a
   restart. The panel shows which applications need one.
+- **Logs.** The **Logs** tab shows the newest 1,000 lines a service wrote to its
+  standard output and error. The download contains everything that the server's
+  journal still holds.
 - **Isolation.** Applications cannot read each other's files or write outside
   `app/` and `data/`. If the server does not support an isolation option, the
   **Applications** page names it.
@@ -102,7 +105,25 @@ Each application gets a Linux user and a directory:
   with a dot are not served, except `/.well-known/`. A `404.html` is shown for
   missing pages.
 
-Deleting an application removes its service and user. Its files are deleted only
+### Domains
+
+An application can be reached only from the server until it gets a domain in its
+**Domains** tab. Point the domain's DNS record to the server first; Caddy then
+gets an HTTPS certificate by itself.
+
+- **Path** limits the domain to requests below that path, so that several
+  applications can share one domain. The most specific path wins.
+- **Application path** replaces it before the application sees the request. With
+  path `/api` and application path `/`, a request for `/api/users` arrives as
+  `/users`. Set both to `/api` to keep the path.
+- **Proxy settings** cover compression, security headers, body size, timeouts, and
+  `Cache-Control`. A category that an application does not override uses the
+  defaults in **Settings**.
+- The panel's own domain cannot be shared with an application.
+
+If Caddy does not accept a change, the previous configuration stays active.
+
+Deleting an application removes its service, domains, and user. Its files are deleted only
 if you select that; otherwise they stay in place and belong to root.
 
 ## Google sign-in
@@ -149,6 +170,7 @@ unset PASSWORD
 | `/var/lib/redlaunch-native` | Panel database, session key, and the copy made before the last update |
 | `/srv/redlaunch/applications` | Application files and environment files |
 | `/etc/systemd/system/redlaunch-app-*.service` | Generated application services |
+| `/etc/caddy/Caddyfile` | Generated proxy configuration. The panel replaces manual changes |
 | `/etc/caddy/redlaunch-static.Caddyfile` | Generated configuration for static sites |
 | `/etc/redlaunch-native.env` | Optional settings |
 

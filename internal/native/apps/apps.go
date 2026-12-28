@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -53,11 +54,23 @@ type Store interface {
 	RuntimeLines(context.Context) ([]store.RuntimeLine, error)
 }
 
+// Runner executes commands. Copy writes the output while the command runs.
+type Runner interface {
+	system.Runner
+	Copy(ctx context.Context, output io.Writer, name string, args ...string) error
+}
+
+// Proxy publishes the applications.
+type Proxy interface {
+	RemoveApplication(ctx context.Context, id int64) error
+}
+
 // Config contains the service dependencies. Empty optional fields use the
 // server's real files and network.
 type Config struct {
 	Store  Store
-	Runner system.Runner
+	Runner Runner
+	Proxy  Proxy
 	// Root prefixes every file path, for tests.
 	Root     string
 	Chown    func(path string, uid, gid int) error
@@ -78,8 +91,8 @@ type Service struct {
 
 // New creates the application service.
 func New(config Config) (*Service, error) {
-	if config.Store == nil || config.Runner == nil {
-		return nil, errors.New("application service requires a store and a command runner")
+	if config.Store == nil || config.Runner == nil || config.Proxy == nil {
+		return nil, errors.New("application service requires a store, a command runner, and a proxy")
 	}
 	if config.Chown == nil {
 		config.Chown = os.Lchown
@@ -293,6 +306,9 @@ func (s *Service) Delete(ctx context.Context, name string, deleteFiles bool) err
 }
 
 func (s *Service) remove(ctx context.Context, a store.Application, deleteFiles bool) error {
+	if err := s.config.Proxy.RemoveApplication(ctx, a.ID); err != nil {
+		return fmt.Errorf("remove the routes: %w", err)
+	}
 	if a.Type == TypeService {
 		if _, err := os.Lstat(s.path(filepath.Join(unitDirectory, unitName(a.Name)))); err == nil {
 			if _, err := s.config.Runner.Run(ctx, "systemctl", "disable", "--now", "--quiet", unitName(a.Name)); err != nil {

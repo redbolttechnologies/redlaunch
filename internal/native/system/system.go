@@ -25,15 +25,7 @@ type Commands struct{}
 // Run executes a command with a fixed environment and returns its standard
 // output. Errors contain the end of the combined output.
 func (Commands) Run(ctx context.Context, name string, args ...string) (string, error) {
-	command := exec.CommandContext(ctx, name, args...)
-	command.Env = []string{
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-		"LC_ALL=C",
-		"HOME=/root",
-		"DEBIAN_FRONTEND=noninteractive",
-	}
-	// A cancelled command may leave children holding the output pipes.
-	command.WaitDelay = 5 * time.Second
+	command := prepare(ctx, name, args)
 	var output bytes.Buffer
 	var combined lockedBuffer
 	command.Stdout = io.MultiWriter(&output, &combined)
@@ -45,6 +37,33 @@ func (Commands) Run(ctx context.Context, name string, args ...string) (string, e
 		return output.String(), &Error{Command: name, Output: tail(combined.String()), Err: err}
 	}
 	return output.String(), nil
+}
+
+// Copy executes a command like Run and writes its standard output to a writer.
+func (Commands) Copy(ctx context.Context, output io.Writer, name string, args ...string) error {
+	command := prepare(ctx, name, args)
+	var problem bytes.Buffer
+	command.Stdout, command.Stderr = output, &problem
+	if err := command.Run(); err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return &Error{Command: name, Output: tail(problem.String()), Err: err}
+	}
+	return nil
+}
+
+func prepare(ctx context.Context, name string, args []string) *exec.Cmd {
+	command := exec.CommandContext(ctx, name, args...)
+	command.Env = []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"LC_ALL=C",
+		"HOME=/root",
+		"DEBIAN_FRONTEND=noninteractive",
+	}
+	// A cancelled command may leave children holding the output pipes.
+	command.WaitDelay = 5 * time.Second
+	return command
 }
 
 // Error describes a failed command.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,8 +16,17 @@ import (
 	"redlaunch/internal/native/store"
 )
 
+type fakeProxy struct{ removed []int64 }
+
+func (f *fakeProxy) RemoveApplication(_ context.Context, id int64) error {
+	f.removed = append(f.removed, id)
+	return nil
+}
+
 type fixture struct {
 	*Service
+	proxy    *fakeProxy
+	journal  string
 	t        *testing.T
 	root     string
 	database *store.Store
@@ -38,8 +48,8 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	f := &fixture{t: t, root: t.TempDir(), database: database, owners: map[string]string{}, fail: func(string) error { return nil }, active: "active", startedAt: time.Now().Add(time.Hour)}
-	service, err := New(Config{Store: database, Runner: f, Root: f.root,
+	f := &fixture{proxy: &fakeProxy{}, t: t, root: t.TempDir(), database: database, owners: map[string]string{}, fail: func(string) error { return nil }, active: "active", startedAt: time.Now().Add(time.Hour)}
+	service, err := New(Config{Store: database, Runner: f, Proxy: f.proxy, Root: f.root,
 		Chown: func(path string, uid, gid int) error {
 			name, _ := filepath.Rel(f.root, path)
 			f.owners[name] = fmt.Sprintf("%d:%d", uid, gid)
@@ -105,6 +115,12 @@ func (f *fixture) Run(_ context.Context, name string, args ...string) (string, e
 		return strings.Join(blocks, "\n\n") + "\n", nil
 	}
 	return "", nil
+}
+
+func (f *fixture) Copy(_ context.Context, output io.Writer, name string, args ...string) error {
+	f.calls = append(f.calls, strings.Join(append([]string{name}, args...), " "))
+	_, err := io.WriteString(output, f.journal)
+	return err
 }
 
 func (f *fixture) read(name string) string {
@@ -381,6 +397,9 @@ func TestDelete(t *testing.T) {
 	if f.exists(shopFolder) || f.exists("etc/systemd/system/redlaunch-app-shop.service") || f.exists("etc/systemd/system/redlaunch-app-shop.service.d") || strings.Contains(f.read("etc/passwd"), "app-shop") {
 		t.Fatal("deletion left something behind")
 	}
+	if len(f.proxy.removed) != 1 {
+		t.Fatal("the routes were not removed")
+	}
 	if err := f.Delete(t.Context(), "blog", false); err != nil {
 		t.Fatal(err)
 	}
@@ -411,5 +430,29 @@ func TestRecoverRestoresMissingParts(t *testing.T) {
 	}
 	if strings.Join(f.calls, ",") != "systemctl daemon-reload" {
 		t.Fatalf("calls = %q", f.calls)
+	}
+}
+
+func TestLogs(t *testing.T) {
+	f := newFixture(t)
+	f.create("shop", TypeService, Input{Command: "./x"})
+	f.journal = "2026-12-28T10:00:00+00:00 x[1]: \x1b[31mred\x1b[0m\ttab\x07 \xff\n<b>\n"
+	lines, err := f.Logs(t.Context(), "shop")
+	if err != nil || !slices.Equal(lines, []string{"2026-12-28T10:00:00+00:00 x[1]: red\ttab \ufffd", "<b>"}) {
+		t.Fatalf("lines = %q, %v", lines, err)
+	}
+	if call := f.calls[len(f.calls)-1]; !strings.Contains(call, "--unit=redlaunch-app-shop.service") || !strings.Contains(call, "--since=@") {
+		t.Fatalf("call = %q", call)
+	}
+	f.journal = "cut\n" + strings.Repeat("x", maxLogView-10) + "\nlast line\n"
+	if lines, err := f.Logs(t.Context(), "shop"); err != nil || len(lines) != 1 || lines[0] != "last line" {
+		t.Fatalf("long journal: %d lines, %v", len(lines), err)
+	}
+	var output strings.Builder
+	if err := f.WriteLogs(t.Context(), "shop", &output); err != nil || output.String() != f.journal {
+		t.Fatalf("download: %v", err)
+	}
+	if _, err := f.Logs(t.Context(), "../x"); !errors.Is(err, store.ErrApplicationNotFound) {
+		t.Fatalf("unknown application: %v", err)
 	}
 }

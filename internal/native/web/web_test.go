@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
 	"redlaunch/internal/metrics"
 	"redlaunch/internal/native/job"
@@ -28,6 +30,27 @@ type fakeProxy struct {
 	domain    string
 	progress  *job.Progress
 	err       error
+	calls     []string
+}
+
+func (f *fakeProxy) Routes(_ context.Context, id int64) ([]store.Route, error) {
+	return []store.Route{{ID: 4, ApplicationID: id, Host: "shop.example.com", Path: "/api", ServicePath: "/", Port: 20000}}, nil
+}
+func (f *fakeProxy) SaveRoute(_ context.Context, route store.Route) error {
+	f.calls = append(f.calls, fmt.Sprintf("save %+v", route))
+	return f.err
+}
+func (f *fakeProxy) DeleteRoute(_ context.Context, applicationID, id int64) error {
+	f.calls = append(f.calls, fmt.Sprintf("delete %d %d", applicationID, id))
+	return f.err
+}
+func (f *fakeProxy) Settings(context.Context, int64) (own, defaults application.ProxySettings, err error) {
+	cache := `<i>"x`
+	return application.ProxySettings{CacheControl: &cache}, defaults, nil
+}
+func (f *fakeProxy) SaveSettings(_ context.Context, id int64, settings application.ProxySettings) error {
+	f.calls = append(f.calls, fmt.Sprintf("settings %d %+v", id, settings.BodyLimit))
+	return f.err
 }
 
 func (f *fakeProxy) Installed(context.Context) (bool, error) { return f.installed, nil }
@@ -205,7 +228,7 @@ func TestNewRequiresAuthentication(t *testing.T) {
 
 func TestEveryPageRequiresSignIn(t *testing.T) {
 	b := newBrowser(t, &fakeProxy{installed: true})
-	for _, path := range []string{"/", "/setup", "/setup/status", "/dashboard", "/dashboard/metrics", "/settings", "/settings/update", "/settings/update/check", "/settings/update/status", "/runtimes", "/runtimes/progress", "/runtimes/progress/status", "/applications", "/applications/new", "/applications/shop", "/unknown"} {
+	for _, path := range []string{"/", "/setup", "/setup/status", "/dashboard", "/dashboard/metrics", "/settings", "/settings/update", "/settings/update/check", "/settings/update/status", "/runtimes", "/runtimes/progress", "/runtimes/progress/status", "/applications", "/applications/new", "/applications/shop", "/applications/shop/logs", "/applications/shop/proxy", "/settings/proxy", "/unknown"} {
 		response := b.do(http.MethodGet, path, nil)
 		if response.Code != http.StatusSeeOther || !strings.HasPrefix(response.Header().Get("Location"), "/login") {
 			t.Errorf("%s: status %d, location %q", path, response.Code, response.Header().Get("Location"))

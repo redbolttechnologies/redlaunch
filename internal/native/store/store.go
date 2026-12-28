@@ -70,6 +70,21 @@ var migrations = []string{
 		changed_at TEXT NOT NULL,
 		FOREIGN KEY (runtime, line) REFERENCES runtimes (runtime, line)
 	);`,
+	`CREATE TABLE routes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		application_id INTEGER NOT NULL REFERENCES applications (id) ON DELETE CASCADE,
+		host TEXT NOT NULL,
+		path TEXT NOT NULL,
+		service_path TEXT NOT NULL,
+		UNIQUE (host, path)
+	);
+	CREATE INDEX routes_by_application ON routes (application_id);
+	CREATE TABLE proxy_settings (
+		application_id INTEGER UNIQUE REFERENCES applications (id) ON DELETE CASCADE,
+		settings TEXT NOT NULL
+	);
+	-- The row without an application holds the server's defaults.
+	CREATE UNIQUE INDEX proxy_settings_default ON proxy_settings (application_id IS NULL) WHERE application_id IS NULL;`,
 }
 
 // Open opens the database, creating and migrating it when necessary.

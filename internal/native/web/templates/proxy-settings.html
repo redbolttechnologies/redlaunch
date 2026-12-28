@@ -1,0 +1,44 @@
+{{define "proxy-settings.html"}}
+{{template "layout-start" .}}
+{{$page := .ProxySettings}}
+<section class="settings-page">
+  {{if $page.Application}}<nav class="application-details-breadcrumb" aria-label="Breadcrumb"><a href="/applications">Applications</a>{{template "breadcrumb-separator"}}<a href="{{$page.BackURL}}">{{$page.Application}}</a>{{template "breadcrumb-separator"}}<span aria-current="page">Proxy settings</span></nav>
+  {{else}}<nav class="application-details-breadcrumb" aria-label="Breadcrumb"><a href="/settings">Settings</a>{{template "breadcrumb-separator"}}<span aria-current="page">Proxy defaults</span></nav>{{end}}
+  <header class="page-heading">
+    <div class="page-heading-copy">
+      <h1 id="page-title">{{if $page.Application}}Proxy settings{{else}}Proxy defaults{{end}}</h1>
+      <p>{{if $page.Application}}How Caddy handles requests for this application. A category that is not enabled uses the server's defaults.{{else}}How Caddy handles requests for applications that do not override a category.{{end}}</p>
+    </div>
+  </header>
+  {{template "alerts" .}}
+  <form class="application-form proxy-settings-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <div class="application-tabs settings-tabs" data-application-tabs>
+      <div class="application-tablist settings-tablist" role="tablist" aria-label="Categories" aria-orientation="vertical">
+        {{range $index, $category := $page.Categories}}<button class="application-tab" id="proxy-{{$category.Name}}-tab" type="button" role="tab" aria-controls="proxy-{{$category.Name}}-panel" aria-selected="{{if eq $index 0}}true{{else}}false{{end}}" tabindex="{{if eq $index 0}}0{{else}}-1{{end}}" data-application-tab="proxy-{{$category.Name}}-panel">{{$category.Label}}</button>
+        {{end}}
+      </div>
+      {{range $index, $category := $page.Categories}}
+      <section class="application-tab-panel" id="proxy-{{.Name}}-panel" role="tabpanel" aria-labelledby="proxy-{{.Name}}-tab" tabindex="0"{{if ne $index 0}} hidden{{end}}>
+        <section class="service-widget" aria-labelledby="{{.Name}}-title">
+          <header class="service-widget-header"><div class="service-widget-heading"><h2 id="{{.Name}}-title">{{.Label}}</h2></div></header>
+          <div class="service-widget-body application-form">
+            <div class="field"><label class="checkbox-field"><input type="checkbox" name="{{.Name}}_enabled"{{if .Enabled}} checked{{end}}> {{if $page.Application}}Override the defaults{{else}}Enable{{end}}</label></div>
+            {{range .Fields}}
+            <div class="field">
+              {{if eq .Type "checkbox"}}<label class="checkbox-field" for="{{.Name}}"><input id="{{.Name}}" type="checkbox" name="{{.Name}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+              {{else}}<label for="{{.Name}}">{{.Label}}</label>
+              <input id="{{.Name}}" name="{{.Name}}" type="{{if .Type}}{{.Type}}{{else}}text{{end}}" value="{{.Value}}"{{if eq .Type "number"}} min="0" step="1"{{else}} maxlength="4096"{{end}}{{if .Help}} aria-describedby="{{.Name}}-help"{{end}}>{{end}}
+              {{if .Help}}<span class="field-help" id="{{.Name}}-help">{{.Help}}</span>{{end}}
+            </div>
+            {{end}}
+          </div>
+        </section>
+      </section>
+      {{end}}
+    </div>
+    <footer class="application-form-actions"><a class="button button-secondary" href="{{$page.BackURL}}">Cancel</a><button class="button button-primary" type="submit">Save proxy settings</button></footer>
+  </form>
+</section>
+{{template "layout-end" .}}
+{{end}}

@@ -147,7 +147,7 @@ func serve(ctx context.Context, args []string) error {
 		// The panel must stay usable when leftovers cannot be removed.
 		logger.Error("clean up runtimes", "error", err)
 	}
-	applications, err := apps.New(apps.Config{Store: database, Runner: system.Commands{}})
+	applications, err := apps.New(apps.Config{Store: database, Runner: system.Commands{}, Proxy: proxyService})
 	if err != nil {
 		return err
 	}
@@ -188,6 +188,9 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	go func() {
+		if err := proxyService.Recover(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("check the proxy configuration", "error", err)
+		}
 		if err := applications.Recover(ctx); err != nil && ctx.Err() == nil {
 			logger.Error("check applications", "error", err)
 		}

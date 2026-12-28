@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"redlaunch/internal/application"
 	"redlaunch/internal/caddy"
 	"redlaunch/internal/native/job"
+	"redlaunch/internal/native/store"
 	"redlaunch/internal/native/system"
 )
 
@@ -69,6 +71,12 @@ var (
 	ErrNotInstalled = errors.New("Caddy is not installed")
 	// ErrDomainInvalid means the value cannot get a public certificate.
 	ErrDomainInvalid = errors.New("enter a full domain name such as panel.example.com")
+	// ErrHostInUse means another route or the panel uses the address.
+	ErrHostInUse = errors.New("this domain and path are already in use")
+	// ErrPathInvalid means a path cannot be used in the configuration.
+	ErrPathInvalid = errors.New("the path is not valid")
+	// ErrRouteNotFound means the route does not belong to the application.
+	ErrRouteNotFound = errors.New("the route does not exist")
 )
 
 // Store persists the installation state and the panel's hostname.
@@ -77,6 +85,13 @@ type Store interface {
 	SetComponentState(ctx context.Context, name, state string) error
 	PanelDomain(ctx context.Context) (string, error)
 	SetPanelDomain(ctx context.Context, name string) error
+	Routes(context.Context) ([]store.Route, error)
+	SaveRoute(context.Context, store.Route) error
+	DeleteRoute(ctx context.Context, id int64) error
+	DeleteRoutes(ctx context.Context, applicationID int64) error
+	// ProxySettings returns settings by application ID. ID 0 holds the defaults.
+	ProxySettings(context.Context) (map[int64]application.ProxySettings, error)
+	SaveProxySettings(ctx context.Context, applicationID int64, settings application.ProxySettings) error
 }
 
 // Config contains the service dependencies. Empty optional fields use the
@@ -154,6 +169,40 @@ func (s *Service) SetDomain(ctx context.Context, value string) error {
 	if err != nil {
 		return err
 	}
+	return s.change(ctx, func(c *configuration) error {
+		for _, route := range c.routes {
+			if route.Host == name {
+				return ErrHostInUse
+			}
+		}
+		c.domain = name
+		return nil
+	}, func(ctx context.Context) error { return s.config.Store.SetPanelDomain(ctx, name) })
+}
+
+// configuration is everything the Caddyfile is generated from.
+type configuration struct {
+	domain   string
+	routes   []store.Route
+	settings map[int64]application.ProxySettings
+}
+
+func (s *Service) load(ctx context.Context) (configuration, error) {
+	var c configuration
+	var err error
+	if c.domain, err = s.config.Store.PanelDomain(ctx); err != nil {
+		return c, err
+	}
+	if c.routes, err = s.config.Store.Routes(ctx); err != nil {
+		return c, err
+	}
+	c.settings, err = s.config.Store.ProxySettings(ctx)
+	return c, err
+}
+
+// change applies an edited configuration to Caddy and then saves the edit. The
+// previous configuration returns when either fails.
+func (s *Service) change(ctx context.Context, edit func(*configuration) error, save func(context.Context) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	installed, err := s.Installed(ctx)
@@ -166,26 +215,57 @@ func (s *Service) SetDomain(ctx context.Context, value string) error {
 	// A closed browser tab must not interrupt a half-applied change.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyTimeout)
 	defer cancel()
-	restore, err := s.apply(ctx, name, "reload")
+	c, err := s.load(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.config.Store.SetPanelDomain(ctx, name); err != nil {
+	if err := edit(&c); err != nil {
+		return err
+	}
+	restore, err := s.apply(ctx, c, "reload")
+	if err != nil {
+		return err
+	}
+	if err := save(ctx); err != nil {
 		return errors.Join(err, restore())
 	}
 	return nil
 }
 
-// apply validates and activates the configuration for one panel hostname. The
-// returned function restores the previous configuration.
-func (s *Service) apply(ctx context.Context, domain, action string) (func() error, error) {
+// Recover applies the saved configuration when the file differs, for example
+// after an interrupted change or a panel update.
+func (s *Service) Recover(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	installed, err := s.Installed(ctx)
+	if err != nil || !installed {
+		return err
+	}
+	c, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	current, err := os.ReadFile(s.path("etc/caddy/Caddyfile"))
+	if err != nil {
+		return fmt.Errorf("read Caddy configuration: %w", err)
+	}
+	if string(current) == s.render(c) {
+		return nil
+	}
+	_, err = s.apply(ctx, c, "reload")
+	return err
+}
+
+// apply validates and activates a configuration. The returned function restores
+// the previous one.
+func (s *Service) apply(ctx context.Context, c configuration, action string) (func() error, error) {
 	path := s.path("etc/caddy/Caddyfile")
 	previous, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read Caddy configuration: %w", err)
 	}
 	candidate := path + ".redlaunch-new"
-	if err := system.WriteFile(candidate, s.render(domain), 0o644); err != nil {
+	if err := system.WriteFile(candidate, s.render(c), 0o644); err != nil {
 		return nil, fmt.Errorf("write Caddy configuration: %w", err)
 	}
 	defer os.Remove(candidate)
@@ -213,10 +293,16 @@ func (s *Service) apply(ctx context.Context, domain, action string) (func() erro
 	return restore, nil
 }
 
-func (s *Service) render(domain string) string {
-	config := caddy.Config{ManagementUpstream: s.config.PanelAddress}
-	if domain != "" {
-		config.ManagementDomains = []application.RedlaunchDomain{{Name: domain}}
+func (s *Service) render(c configuration) string {
+	config := caddy.Config{ManagementUpstream: s.config.PanelAddress, Settings: c.settings,
+		Upstream: func(route application.Routing) string { return "127.0.0.1:" + strconv.Itoa(route.ServicePort) }}
+	if c.domain != "" {
+		config.ManagementDomains = []application.RedlaunchDomain{{Name: c.domain}}
+	}
+	for i, route := range c.routes {
+		// The ID only names a matcher, and a new route has none yet.
+		config.Routings = append(config.Routings, application.Routing{ID: int64(i + 1), ApplicationID: route.ApplicationID,
+			DomainName: route.Host, Path: route.Path, ServicePort: route.Port, ServicePath: route.ServicePath})
 	}
 	return globalOptions + caddy.Render(config)
 }

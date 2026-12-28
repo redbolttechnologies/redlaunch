@@ -3,10 +3,13 @@ package web
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"redlaunch/internal/native/apps"
 	"redlaunch/internal/native/runtimes"
@@ -26,6 +29,8 @@ type Applications interface {
 	SetVariable(ctx context.Context, name string, secret bool, original, key, value string) error
 	DeleteVariable(ctx context.Context, name string, secret bool, key string) error
 	Sandbox(context.Context) (apps.Sandbox, error)
+	Logs(ctx context.Context, name string) ([]string, error)
+	WriteLogs(ctx context.Context, name string, output io.Writer) error
 }
 
 // applicationForm contains the submitted or saved settings.
@@ -49,12 +54,16 @@ type applicationPage struct {
 	Environment apps.Environment
 	Dialog      *applicationDialog
 	Form        applicationForm
+	Routes      []store.Route
+	Logs        []string
 }
 
 // applicationDialog is the dialog that is open on an application's page.
 type applicationDialog struct {
-	// Action is "variable", "delete-variable", or "delete".
+	// Action is "variable", "delete-variable", "route", "delete-route", or
+	// "delete".
 	Action string
+	Route  store.Route
 	Secret bool
 	// Original is the current name of an edited variable.
 	Original, Key, Value string
@@ -75,6 +84,9 @@ var applicationNotices = map[string]string{
 	"started":  "The application is running.",
 	"stopped":  "The application was stopped. It stays stopped after a reboot.",
 	"variable": "The environment was changed.",
+	"route":    "The domains were changed. Caddy requests a certificate as soon as the DNS record points to this server.",
+	"unrouted": "The domain was removed.",
+	"proxy":    "The proxy settings were saved.",
 	"deleted":  "The application was deleted.",
 	"kept":     "The application was deleted. Its files were kept and belong to root.",
 }
@@ -146,6 +158,9 @@ func (h *Handler) applicationPage(w http.ResponseWriter, r *http.Request) {
 	view := applicationPage{Tab: query.Get("tab")}
 	secret, key := view.Tab == "secrets", query.Get("name")
 	switch query.Get("action") {
+	case "route", "delete-route":
+		id, _ := strconv.ParseInt(query.Get("id"), 10, 64)
+		view.Dialog = &applicationDialog{Action: query.Get("action"), Route: store.Route{ID: id, Path: "/", ServicePath: "/"}}
 	case "delete":
 		view.Dialog = &applicationDialog{Action: "delete"}
 	case "add":
@@ -186,9 +201,25 @@ func (h *Handler) writeApplication(w http.ResponseWriter, r *http.Request, statu
 			}
 		}
 	}
-	tabs := []string{"overview", "settings"}
+	if view.Routes, err = h.proxy.Routes(r.Context(), view.ID); err != nil {
+		h.fail(w, "read routes", err)
+		return
+	}
+	if dialog := view.Dialog; dialog != nil && dialog.Route.ID != 0 && dialog.Error == "" {
+		position := slices.IndexFunc(view.Routes, func(route store.Route) bool { return route.ID == dialog.Route.ID })
+		if position < 0 {
+			view.Dialog = nil
+		} else {
+			dialog.Route = view.Routes[position]
+		}
+	}
+	tabs := []string{"overview", "domains", "settings"}
 	if view.Type == apps.TypeService {
-		tabs = append(tabs, "variables", "secrets")
+		tabs = append(tabs, "variables", "secrets", "logs")
+		if view.Logs, err = h.applications.Logs(r.Context(), name); err != nil {
+			h.logger.Error("read application logs", "error", err)
+			view.Logs = []string{"The logs could not be read. Check the panel log."}
+		}
 	}
 	if !slices.Contains(tabs, view.Tab) {
 		view.Tab = "overview"
@@ -225,7 +256,8 @@ func (h *Handler) controlApplication(w http.ResponseWriter, r *http.Request, cha
 	}
 	if err := change(r.Context(), r.PathValue("name")); err != nil {
 		status, message := h.applicationError(err)
-		h.writeApplication(w, r, status, page{Error: message}, applicationPage{})
+		// The logs usually tell why a start failed.
+		h.writeApplication(w, r, status, page{Error: message}, applicationPage{Tab: "logs"})
 		return
 	}
 	http.Redirect(w, r, applicationURL(r.PathValue("name"), "overview", done), http.StatusSeeOther)
@@ -297,6 +329,23 @@ func (h *Handler) applicationError(err error) (int, string) {
 	default:
 		h.logger.Error("change application", "error", err)
 		return http.StatusInternalServerError, "The change failed. Check the panel log."
+	}
+}
+
+func (h *Handler) downloadLogs(w http.ResponseWriter, r *http.Request) {
+	a, err := h.applications.Get(r.Context(), r.PathValue("name"))
+	if err != nil || a.Type != apps.TypeService {
+		http.NotFound(w, r)
+		return
+	}
+	// A large journal takes longer than other responses may.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+a.Name+`.log"`)
+	if err := h.applications.WriteLogs(r.Context(), a.Name, w); err != nil && r.Context().Err() == nil {
+		h.logger.Error("download application logs", "error", err)
 	}
 }
 

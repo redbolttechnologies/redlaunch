@@ -12,7 +12,7 @@
   <script src="/static/htmx.min.js" defer></script>
   {{if .Progress}}<script src="/static/setup.js" defer></script>{{end}}
   {{if or .Removal (eq .Active "settings" "applications")}}<script src="/static/users.js" defer></script>{{end}}
-  {{if .Application}}<script src="/static/application-tabs.js" defer></script>{{end}}
+  {{if or .Application .ProxySettings}}<script src="/static/application-tabs.js" defer></script>{{end}}
 </head>
 <body>
   <div class="app-shell">

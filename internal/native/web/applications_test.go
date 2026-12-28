@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,6 +65,14 @@ func (f *fakeApplications) Sandbox(context.Context) (apps.Sandbox, error) {
 	return apps.Sandbox{Missing: []string{"ProtectProc"}}, nil
 }
 
+func (f *fakeApplications) Logs(context.Context, string) ([]string, error) {
+	return []string{"started <b>now</b>"}, nil
+}
+func (f *fakeApplications) WriteLogs(_ context.Context, name string, output io.Writer) error {
+	_, err := io.WriteString(output, "log of "+name)
+	return err
+}
+
 func TestApplicationPages(t *testing.T) {
 	b := newBrowser(t, &fakeProxy{installed: true})
 	b.signIn()
@@ -76,7 +85,16 @@ func TestApplicationPages(t *testing.T) {
 		"/applications/shop?tab=secrets&action=edit&name=TOKEN":        {"Replace secret</h2>", `spellcheck="false"></textarea>`},
 		"/applications/shop?tab=secrets&action=delete-variable&name=T": {"Delete secret</h2>"},
 		"/applications/shop?tab=settings&action=delete":                {"Delete shop</h2>", "Also delete all files"},
-		"/runtimes": {`Used by <a href="/applications/shop">shop</a>`, "Restart applications"},
+		"/applications/shop?tab=logs":                                  {"started &lt;b&gt;now&lt;/b&gt;", `href="/applications/shop/logs" download`},
+		"/applications/docs?tab=logs":                                  {`id="overview-panel" role="tabpanel" aria-labelledby="overview-tab" tabindex="0">`},
+		"/applications/shop?tab=domains":                               {`href="https://shop.example.com/api"`, `action=route&amp;id=4`},
+		"/applications/shop?tab=domains&action=route":                  {"Add domain</h2>"},
+		"/applications/shop?tab=domains&action=route&id=4":             {"Edit domain</h2>", `name="route_id" value="4"`, `value="/api"`},
+		"/applications/shop?tab=domains&action=delete-route&id=4":      {"Remove domain</h2>"},
+		"/applications/shop/proxy":                                     {"Override the defaults", `value="&lt;i&gt;&#34;x"`},
+		"/settings/proxy":                                              {"Proxy defaults</h1>"},
+		"/settings":                                                    {`href="/settings/proxy"`},
+		"/runtimes":                                                    {`Used by <a href="/applications/shop">shop</a>`, "Restart applications"},
 	} {
 		body := b.do(http.MethodGet, path, nil).Body.String()
 		for _, want := range wants {
@@ -90,6 +108,19 @@ func TestApplicationPages(t *testing.T) {
 	}
 	if body := b.do(http.MethodGet, "/applications/docs", nil).Body.String(); strings.Contains(body, "Secrets") || strings.Contains(body, "/docs/restart") {
 		t.Error("a static site has service controls")
+	}
+	if body := b.do(http.MethodGet, "/applications/shop/proxy", nil).Body.String(); strings.Contains(body, "brotli") {
+		t.Error("Brotli is offered, but Caddy's package cannot use it")
+	}
+	if body := b.do(http.MethodGet, "/applications/shop?tab=domains&action=route&id=99", nil).Body.String(); strings.Contains(body, "<dialog") {
+		t.Error("another application's domain can be edited")
+	}
+	response := b.do(http.MethodGet, "/applications/shop/logs", nil)
+	if response.Body.String() != "log of shop" || response.Header().Get("Content-Disposition") != `attachment; filename="shop.log"` || response.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("log download: %v %q", response.Header(), response.Body)
+	}
+	if response := b.do(http.MethodGet, "/applications/docs/logs", nil); response.Code != http.StatusNotFound {
+		t.Errorf("logs of a static site: status %d", response.Code)
 	}
 	if response := b.do(http.MethodGet, "/applications/missing", nil); response.Code != http.StatusNotFound {
 		t.Errorf("missing application: status %d", response.Code)

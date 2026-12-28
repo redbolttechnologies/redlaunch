@@ -122,7 +122,7 @@ func (s *Service) configure(ctx context.Context, domain string) error {
 		return fmt.Errorf("enable Caddy: %w", err)
 	}
 	// The admin address changes, so a reload could not reach the running Caddy.
-	if _, err := s.apply(ctx, domain, "restart"); err != nil {
+	if _, err := s.apply(ctx, configuration{domain: domain}, "restart"); err != nil {
 		return err
 	}
 	if err := s.config.Store.SetPanelDomain(ctx, domain); err != nil {
