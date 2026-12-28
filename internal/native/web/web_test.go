@@ -145,6 +145,7 @@ func (f *fakeRuntimes) Progress() (job.Progress, bool) {
 }
 
 type browser struct {
+	databases    *fakeDatabases
 	tokens       *apitokens.Service
 	applications *fakeApplications
 	runtimes     *fakeRuntimes
@@ -173,7 +174,7 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updater, installed, applications := &fakeUpdater{}, &fakeRuntimes{}, &fakeApplications{}
+	updater, installed, applications, engines := &fakeUpdater{}, &fakeRuntimes{}, &fakeApplications{}, &fakeDatabases{}
 	// The applications are fake, but a token needs a real one.
 	if _, err := database.CreateApplication(t.Context(), store.Application{Name: "shop", Type: "service", Port: 20000}); err != nil {
 		t.Fatal(err)
@@ -182,7 +183,7 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Applications: applications, Tokens: tokens, PanelAddress: "127.0.0.1:8080", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Applications: applications, Tokens: tokens, Databases: engines, PanelAddress: "127.0.0.1:8080", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +191,7 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &browser{tokens: tokens, applications: applications, updater: updater, runtimes: installed, t: t, handler: routes, host: "localhost:8080", cookies: map[string]*http.Cookie{}}
+	return &browser{databases: engines, tokens: tokens, applications: applications, updater: updater, runtimes: installed, t: t, handler: routes, host: "localhost:8080", cookies: map[string]*http.Cookie{}}
 }
 
 func (b *browser) do(method, path string, form url.Values) *httptest.ResponseRecorder {
@@ -238,7 +239,7 @@ func TestNewRequiresAuthentication(t *testing.T) {
 
 func TestEveryPageRequiresSignIn(t *testing.T) {
 	b := newBrowser(t, &fakeProxy{installed: true})
-	for _, path := range []string{"/", "/setup", "/setup/status", "/dashboard", "/dashboard/metrics", "/settings", "/settings/update", "/settings/update/check", "/settings/update/status", "/runtimes", "/runtimes/progress", "/runtimes/progress/status", "/applications", "/applications/new", "/applications/shop", "/applications/shop/logs", "/applications/shop/proxy", "/settings/proxy", "/unknown"} {
+	for _, path := range []string{"/", "/setup", "/setup/status", "/dashboard", "/dashboard/metrics", "/settings", "/settings/update", "/settings/update/check", "/settings/update/status", "/runtimes", "/runtimes/progress", "/runtimes/progress/status", "/applications", "/applications/new", "/applications/shop", "/applications/shop/logs", "/applications/shop/proxy", "/settings/proxy", "/databases", "/databases/shop", "/databases/shop/sql", "/database-engines/postgres", "/database-backups/postgres/shop/backup-1.sql", "/database-progress", "/unknown"} {
 		response := b.do(http.MethodGet, path, nil)
 		if response.Code != http.StatusSeeOther || !strings.HasPrefix(response.Header().Get("Location"), "/login") {
 			t.Errorf("%s: status %d, location %q", path, response.Code, response.Header().Get("Location"))

@@ -11,8 +11,10 @@
   <script src="/static/copy.js" defer></script>
   <script src="/static/htmx.min.js" defer></script>
   {{if .Progress}}<script src="/static/setup.js" defer></script>{{end}}
-  {{if or .Removal (eq .Active "settings" "applications")}}<script src="/static/users.js" defer></script>{{end}}
-  {{if or .Application .ProxySettings}}<script src="/static/application-tabs.js" defer></script>{{end}}
+  {{if or .Removal (eq .Active "settings" "applications" "databases")}}<script src="/static/users.js" defer></script>{{end}}
+  {{if or .Application .ProxySettings .Databases .Database}}<script src="/static/application-tabs.js" defer></script>{{end}}
+  {{if .Database}}<script src="/static/backup-schedule.js" defer></script>{{end}}
+  {{if .Workspace}}<script src="/static/database-workspace.js" defer></script>{{end}}
 </head>
 <body>
   <div class="app-shell">
@@ -40,6 +42,10 @@
             <rect x="14" y="14" width="6.5" height="6.5" rx="1"></rect>
           </svg>
           <span>Applications</span>
+        </a>
+        <a class="side-menu-item{{if eq .Active "databases"}} side-menu-item-active{{end}}" href="/databases"{{if eq .Active "databases"}} aria-current="page"{{end}}>
+          {{template "managed-database-icon"}}
+          <span>Databases</span>
         </a>
         <a class="side-menu-item{{if eq .Active "runtimes"}} side-menu-item-active{{end}}" href="/runtimes"{{if eq .Active "runtimes"}} aria-current="page"{{end}}>
           <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">

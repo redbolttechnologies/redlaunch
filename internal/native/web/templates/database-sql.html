@@ -1,0 +1,15 @@
+{{define "database-sql.html"}}
+{{template "layout-start" .}}
+<section class="database-console-page">
+  <header class="page-heading">
+    <div class="page-heading-copy">
+      <nav class="application-details-breadcrumb" aria-label="Breadcrumb"><a href="/databases">Databases</a>{{template "breadcrumb-separator"}}<a href="/databases/{{.Workspace.Name}}">{{.Workspace.Name}}</a>{{template "breadcrumb-separator"}}<span aria-current="page">SQL</span></nav>
+      <h1 id="page-title">SQL workspace</h1>
+      <p>{{if .Workspace.MySQL}}Statements run with full access to this {{.WorkspaceDatabase.Engine}} database only.{{else}}Statements run as <code>{{.WorkspaceDatabase.Owner}}</code>.{{end}}</p>
+    </div>
+  </header>
+  {{template "alerts" .}}
+  {{template "database-workspace" .Workspace}}
+</section>
+{{template "layout-end" .}}
+{{end}}

@@ -1,0 +1,253 @@
+{{define "databases.html"}}
+{{template "layout-start" .}}
+{{$list := .Databases}}
+<section class="settings-page">
+  <header class="page-heading">
+    <div class="page-heading-copy">
+      <h1 id="page-title">Databases</h1>
+      <p>Engines run on this server and accept local connections only.</p>
+    </div>
+  </header>
+  {{template "alerts" .}}
+  {{template "database-credentials" .}}
+  <div class="application-tabs" data-application-tabs data-application-initial-tab="{{$list.Tab}}">
+    <div class="application-tablist" role="tablist" aria-label="Databases">
+      {{template "application-tab" (tab $list.Tab "databases" "Databases")}}
+      {{template "application-tab" (tab $list.Tab "users" "Users")}}
+      {{template "application-tab" (tab $list.Tab "engines" "Engines")}}
+    </div>
+
+    <section class="application-tab-panel" id="databases-panel" role="tabpanel" aria-labelledby="databases-tab" tabindex="0"{{if ne $list.Tab "databases"}} hidden{{end}}>
+      <div class="settings-page">
+      <section class="service-widget" aria-labelledby="databases-title">
+        <header class="service-widget-header">
+          <div class="service-widget-heading"><h2 id="databases-title">All databases</h2></div>
+          {{if $list.Installed}}<a class="button button-primary" href="/databases?action=create">Create database</a>{{end}}
+        </header>
+        <div class="service-widget-body">
+          {{if $list.Databases}}
+          <div class="service-environment-table-wrap">
+            <table class="service-environment-table">
+              <caption class="sr-only">Databases on this server</caption>
+              <thead><tr><th scope="col">Name</th><th scope="col">Engine</th><th scope="col">Owner</th><th scope="col">Backups</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {{range $list.Databases}}
+                <tr>
+                  <th scope="row"><a href="/databases/{{.Name}}"><code>{{.Name}}</code></a></th>
+                  <td>{{.Engine}}</td>
+                  <td><code>{{.Owner}}</code></td>
+                  <td>{{template "backup-state" .Schedule}}</td>
+                  <td class="application-environment-actions"><div class="application-environment-action-group"><a class="button button-secondary" href="/databases/{{.Name}}/sql">SQL workspace<span class="sr-only"> of {{.Name}}</span></a></div></td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          {{else if $list.Installed}}<p>No databases yet.</p>
+          {{else}}<p>Install a database engine first.</p>{{end}}
+        </div>
+      </section>
+      {{if $list.Kept}}
+      <section class="service-widget" aria-labelledby="kept-title">
+        <header class="service-widget-header"><div class="service-widget-heading"><h2 id="kept-title">Backups of deleted databases</h2><p>To restore one, create the users and a database with the same names on the same engine first.</p></div></header>
+        <div class="service-widget-body">
+          <div class="service-environment-table-wrap">
+            <table class="service-environment-table">
+              <caption class="sr-only">Backups of deleted databases</caption>
+              <thead><tr><th scope="col">Database</th><th scope="col">Created</th><th scope="col">Size</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {{range $kept := $list.Kept}}{{range .Backups}}
+                <tr>
+                  <th scope="row"><code>{{$kept.Database}}</code><p class="field-help">{{$kept.Engine.Name}}</p></th>
+                  <td>{{.CreatedAt.UTC.Format "2006-01-02 15:04 UTC"}}</td>
+                  <td>{{fileSize .SizeBytes}}</td>
+                  <td class="application-environment-actions"><div class="application-environment-action-group">
+                    <a class="button button-secondary" href="/database-backups/{{$kept.Engine.ID}}/{{$kept.Database}}/{{.FileName}}" download>Download<span class="sr-only"> {{.FileName}}</span></a>
+                    <a class="button button-destructive" href="/databases?action=delete-backup&amp;engine={{$kept.Engine.ID}}&amp;name={{$kept.Database}}&amp;file={{.FileName}}">Delete<span class="sr-only"> {{.FileName}}</span></a>
+                  </div></td>
+                </tr>
+                {{end}}{{end}}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+      {{end}}
+      </div>
+    </section>
+
+    <section class="application-tab-panel" id="users-panel" role="tabpanel" aria-labelledby="users-tab" tabindex="0"{{if ne $list.Tab "users"}} hidden{{end}}>
+      <section class="service-widget" aria-labelledby="database-users-title">
+        <header class="service-widget-header">
+          <div class="service-widget-heading"><h2 id="database-users-title">Database users</h2><p>Passwords are shown once and cannot be read later.</p></div>
+          {{if $list.Installed}}<a class="button button-primary" href="/databases?action=create-user">Create user</a>{{end}}
+        </header>
+        <div class="service-widget-body">
+          {{if $list.Users}}
+          <div class="service-environment-table-wrap">
+            <table class="service-environment-table">
+              <caption class="sr-only">Database users</caption>
+              <thead><tr><th scope="col">Name</th><th scope="col">Engine</th><th scope="col">Owns</th><th scope="col">Access to</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {{range $list.Users}}
+                <tr>
+                  <th scope="row"><code>{{.User.Username}}</code></th>
+                  <td>{{.Engine}}</td>
+                  <td>{{range $i, $name := .Owns}}{{if $i}}, {{end}}<a href="/databases/{{$name}}"><code>{{$name}}</code></a>{{else}}—{{end}}</td>
+                  <td>{{range $i, $name := .Databases}}{{if $i}}, {{end}}<a href="/databases/{{$name}}"><code>{{$name}}</code></a>{{else}}—{{end}}</td>
+                  <td class="application-environment-actions"><div class="application-environment-action-group">
+                    <a class="button button-secondary" href="/databases?action=access&amp;name={{.User.Username}}">Access<span class="sr-only"> of {{.User.Username}}</span></a>
+                    <a class="button button-secondary" href="/databases?action=password&amp;name={{.User.Username}}">New password<span class="sr-only"> for {{.User.Username}}</span></a>
+                    {{if .Owns}}<button class="button button-destructive" type="button" disabled title="This user owns a database">Delete<span class="sr-only"> — this user owns a database</span></button>
+                    {{else}}<a class="button button-destructive" href="/databases?action=delete-user&amp;name={{.User.Username}}">Delete<span class="sr-only"> {{.User.Username}}</span></a>{{end}}
+                  </div></td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          {{else if $list.Installed}}<p>No database users yet. Creating a database can create its owner, too.</p>
+          {{else}}<p>Install a database engine first.</p>{{end}}
+        </div>
+      </section>
+    </section>
+
+    <section class="application-tab-panel" id="engines-panel" role="tabpanel" aria-labelledby="engines-tab" tabindex="0"{{if ne $list.Tab "engines"}} hidden{{end}}>
+      <div class="settings-page">
+      {{range $list.Engines}}
+      <section class="service-widget" aria-labelledby="engine-{{.ID}}">
+        <header class="service-widget-header">
+          <div class="service-widget-heading">
+            <h2 id="engine-{{.ID}}">{{.Name}}{{if eq .State "installed"}} <code>{{.Version}}</code>{{end}}</h2>
+            <p>Source: {{.Source}}.{{if not .CheckedAt.IsZero}} Last checked {{.CheckedAt.UTC.Format "2006-01-02 15:04 UTC"}}.{{end}}</p>
+          </div>
+          {{if eq .State "installed"}}{{template "engine-status" .}}
+          {{else if not .Unavailable}}
+          <form class="runtime-install" action="/database-engines/{{.ID}}/install" method="post">
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            {{if .State}}<input type="hidden" name="version" value="{{.Major}}">
+            {{else}}<div class="field">
+              <label class="sr-only" for="engine-{{.ID}}-version">{{.Name}} version</label>
+              <select id="engine-{{.ID}}-version" name="version">{{range .Majors}}<option value="{{.}}">{{.}}</option>{{end}}</select>
+            </div>{{end}}
+            <button class="button button-primary" type="submit">{{if .State}}Install again{{else}}Install{{end}}<span class="sr-only"> {{.Name}}</span></button>
+          </form>
+          {{end}}
+        </header>
+        <div class="service-widget-body">
+          {{if eq .State "installed"}}
+          <p>{{if .Update}}Update available: <code>{{.Update}}</code>. {{end}}Listens on <code>127.0.0.1:{{.Port}}</code>. {{.Databases}} {{if eq .Databases 1}}database{{else}}databases{{end}}.</p>
+          <form method="post" class="application-environment-action-group">
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            {{if .Update}}<a class="button button-primary" href="/databases?action=update&amp;engine={{.ID}}">Update<span class="sr-only"> {{.Name}}</span></a>{{end}}
+            <a class="button button-secondary" href="/database-engines/{{.ID}}">Logs<span class="sr-only"> of {{.Name}}</span></a>
+            {{if .Running}}<a class="button button-secondary" href="/databases?action=restart&amp;engine={{.ID}}">Restart<span class="sr-only"> {{.Name}}</span></a>
+            <a class="button button-secondary" href="/databases?action=stop&amp;engine={{.ID}}">Stop<span class="sr-only"> {{.Name}}</span></a>
+            {{else}}<button class="button button-primary" type="submit" formaction="/database-engines/{{.ID}}/start">Start<span class="sr-only"> {{.Name}}</span></button>{{end}}
+            {{if .Databases}}<button class="button button-destructive" type="button" disabled title="Delete its databases first">Remove<span class="sr-only"> {{.Name}} — delete its databases first</span></button>
+            {{else}}<a class="button button-destructive" href="/databases?action=remove&amp;engine={{.ID}}">Remove<span class="sr-only"> {{.Name}}</span></a>{{end}}
+          </form>
+          {{else if .State}}
+          <p>The installation or removal of version {{.Major}} did not finish. Install it again, or remove what is left.</p>
+          <div class="application-environment-action-group"><a class="button button-destructive" href="/databases?action=remove&amp;engine={{.ID}}">Remove<span class="sr-only"> {{.Name}}</span></a></div>
+          {{else if .Unavailable}}<p>{{.Unavailable}}</p>
+          {{else}}<p>Not installed.</p>{{end}}
+        </div>
+      </section>
+      {{end}}
+      {{if $list.Installed}}
+      <form class="application-environment-action-group" action="/database-engines/check" method="post">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button class="button button-secondary" type="submit">Check for updates</button>
+      </form>
+      {{end}}
+      </div>
+    </section>
+  </div>
+</section>
+{{with $list.Dialog}}
+<dialog class="application-dialog" data-user-dialog="{{.Action}}" open aria-modal="true" aria-labelledby="database-dialog-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div>
+      {{if eq .Action "create"}}<h2 id="database-dialog-title">Create database</h2><p>A new owner gets a generated password, which is shown once.</p>
+      {{else if eq .Action "create-user"}}<h2 id="database-dialog-title">Create database user</h2><p>The generated password is shown once.</p>
+      {{else}}<h2 id="database-dialog-title">Change access</h2><p>Databases that <code>{{.Name}}</code> can use besides its own.</p>{{end}}
+    </div></header>
+    <form class="application-form" method="post" action="{{if eq .Action "create"}}/databases{{else if eq .Action "create-user"}}/database-users{{else}}/database-users/access{{end}}">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      {{if .Error}}<div class="application-alert application-dialog-alert" role="alert">{{.Error}}</div>{{end}}
+      {{if eq .Action "access"}}<input type="hidden" name="name" value="{{.Name}}">
+      {{else}}
+      <div class="field"><label for="database-engine">Engine</label><select id="database-engine" name="engine">{{$provider := .Provider}}{{range $list.Installed}}<option value="{{.ID}}"{{if eq .ID $provider}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+      <div class="field"><label for="database-name">Name</label><input id="database-name" name="name" value="{{.Name}}" maxlength="63" pattern="[A-Za-z][A-Za-z0-9_\-]*" autocomplete="off" autocapitalize="none" spellcheck="false" required><span class="field-help">Letters, digits, hyphens, and underscores.</span></div>
+      {{end}}
+      {{if eq .Action "create"}}
+      <div class="field"><label for="database-owner">Owner</label><input id="database-owner" name="owner" value="{{.Owner}}" maxlength="63" pattern="[A-Za-z][A-Za-z0-9_\-]*" list="database-owners" autocomplete="off" autocapitalize="none" spellcheck="false" required><span class="field-help">The user that applications connect with. Enter a new name, or an existing user of the same engine.</span></div>
+      <datalist id="database-owners">{{range $list.Users}}<option value="{{.User.Username}}">{{.Engine}}</option>{{end}}</datalist>
+      {{else}}
+      <fieldset class="databases-access-fieldset">
+        <legend>Databases</legend>
+        <div class="databases-access-choices">
+          {{range .Options}}<label class="checkbox-field"><input type="checkbox" name="databases" value="{{.Name}}"{{if .Selected}} checked{{end}}><span class="checkbox-field-copy"><span class="checkbox-field-title"><code>{{.Name}}</code> <span class="field-help">{{.Engine}}</span></span></span></label>
+          {{else}}<p class="field-help">There are no other databases.</p>{{end}}
+        </div>
+        <p class="field-help">MariaDB and MySQL users can read and change everything in these databases. PostgreSQL users can connect and create schemas; the owner grants access to tables with SQL.</p>
+      </fieldset>
+      {{end}}
+      <footer class="application-form-actions"><a class="button button-secondary" href="/databases{{if ne .Action "create"}}?tab=users{{end}}" data-user-close>Cancel</a><button class="button button-primary" type="submit">{{if eq .Action "create"}}Create database{{else if eq .Action "create-user"}}Create user{{else}}Save access{{end}}</button></footer>
+    </form>
+  </div>
+</dialog>
+{{end}}
+{{template "confirmation" .}}
+{{with .Progress}}{{template "progress" .}}{{end}}
+{{template "layout-end" .}}
+{{end}}
+
+{{define "engine-status"}}
+{{- if .Running}}<span class="service-status-badge service-status-running"><span class="status-dot" aria-hidden="true"></span>Running</span>
+{{- else}}<span class="service-status-badge service-status-failed"><span class="status-dot" aria-hidden="true"></span>Not running</span>{{end -}}
+{{end}}
+
+{{define "backup-state"}}
+{{- if eq .LastBackupStatus "failed"}}<span class="service-status-badge service-status-failed"><span class="status-dot" aria-hidden="true"></span>Last backup failed</span>
+{{- else if .Enabled}}<span class="service-status-badge service-status-running"><span class="status-dot" aria-hidden="true"></span>Scheduled</span>
+{{- else}}<span class="service-status-badge service-status-neutral"><span class="status-dot" aria-hidden="true"></span>Not scheduled</span>{{end -}}
+{{end}}
+
+{{define "database-credentials"}}
+{{with .Credentials}}
+<section class="service-widget" aria-labelledby="credentials-title">
+  <header class="service-widget-header"><div class="service-widget-heading"><h2 id="credentials-title">Save the password of {{.Username}}</h2><p>It is shown only once. Store it as a secret of the application.</p></div></header>
+  <div class="service-widget-body application-form">
+    <div class="field">
+      <label for="new-password">Password</label>
+      <input id="new-password" class="databases-technical-value" value="{{.Password}}" readonly autocomplete="off" spellcheck="false">
+      <div><button class="button button-secondary" type="button" data-copy-target="new-password"><span>Copy password</span></button></div>
+    </div>
+    {{if .URI}}
+    <div class="field">
+      <label for="new-connection">Connection string</label>
+      <input id="new-connection" class="databases-technical-value" value="{{.URI}}" readonly autocomplete="off" spellcheck="false">
+      <div><button class="button button-secondary" type="button" data-copy-target="new-connection"><span>Copy connection string</span></button></div>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}
+{{end}}
+
+{{define "confirmation"}}
+{{with .Confirm}}
+<dialog class="application-dialog" data-user-dialog="confirm" open aria-modal="true" aria-labelledby="confirm-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="confirm-title">{{.Title}}</h2><p>{{.Text}}</p></div></header>
+    <form class="application-form" method="post" action="{{.Action}}">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      {{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+      <footer class="application-form-actions"><a class="button button-secondary" href="{{.Cancel}}" data-user-close>Cancel</a><button class="button {{if .Destructive}}button-destructive{{else}}button-primary{{end}}" type="submit">{{.Button}}</button></footer>
+    </form>
+  </div>
+</dialog>
+{{end}}
+{{end}}

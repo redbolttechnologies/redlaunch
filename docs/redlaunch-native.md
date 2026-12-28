@@ -2,7 +2,7 @@
 
 Redlaunch Native is a control panel for one Linux VPS without Docker. It is in
 development. This guide covers what works today: installation, Caddy, sign-in,
-server metrics, applications, language runtimes, users, and updates. The
+server metrics, applications, databases, language runtimes, users, and updates. The
 [spec](redlaunch-native-spec.md) describes what is planned.
 
 > **Access to the panel is equivalent to root access.** It runs as root, because
@@ -175,6 +175,66 @@ Deleting an application removes its service, domains, SSH keys, API tokens, and
 user. Its files are deleted only
 if you select that; otherwise they stay in place and belong to root.
 
+## Databases
+
+**Databases** installs PostgreSQL, MariaDB, and MySQL from their own package
+repositories. PostgreSQL can run next to either MariaDB or MySQL, but those two
+exclude each other. MySQL needs an x86-64 server.
+
+1. Under **Engines**, select a version and install it. The panel refuses if the
+   server already has such an engine, or if its port is in use.
+2. Create a database. Enter a new owner or an existing user. A new user's password
+   is shown once; add the connection string to the application as a secret.
+
+- **Access.** Engines accept connections from the server only. To connect from
+  your computer, use the tunnel command in the database's **Connection** tab.
+- **Users.** A user belongs to one engine. In MariaDB and MySQL, access to a
+  database covers everything in it. In PostgreSQL it allows a user to connect and
+  create schemas; the owner grants access to tables with SQL:
+
+  ```sql
+  GRANT SELECT ON ALL TABLES IN SCHEMA public TO reporting;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting;
+  ```
+
+- **SQL workspace.** Browse tables, run SQL, and import dumps up to 32 MiB.
+  Statements have the rights of the database's owner and cannot reach other
+  databases.
+- **Updates.** The panel looks for new versions once a day and installs them only
+  when you select **Update**. The engine restarts and open connections end. Running
+  `apt-get upgrade` on the server updates the engines, too.
+
+### Backups
+
+Each database has a **Backups** tab for manual and scheduled backups, downloads,
+and restores.
+
+> **Backups are stored only on this server.** If you lose the server, you lose
+> every backup that you did not download.
+
+- A scheduled run deletes backups that are older than the retention period,
+  including manual ones. It does so only after its own backup succeeded.
+- A restore replaces the objects in the backup and keeps objects that were
+  created later. Stop the applications that use the database first. In PostgreSQL
+  a failed restore changes nothing. In MariaDB and MySQL, statements before the
+  error stay applied.
+- Backups contain no users or passwords. They are kept when you delete the
+  database or remove the engine. To use them, create the same users and a
+  database with the same name on the same engine; its **Backups** tab then lists
+  them.
+
+### Change the major version
+
+**Update** stays within the installed major version. To change it:
+
+1. Stop the applications that use the engine. Back up every database, and
+   download the backups.
+2. Note the databases, their owners, and the access of other users.
+3. Delete the databases and remove the engine. This also deletes its users.
+4. Install the new version. Create the databases and users with the same names.
+5. Restore each database from its **Backups** tab.
+6. Replace the passwords in the applications and restart them.
+
 ## Google sign-in
 
 Password sign-in always works. To add Google sign-in, create
@@ -201,6 +261,8 @@ are restored.
 systemctl status redlaunch-native
 journalctl -u redlaunch-native          # panel log
 journalctl -u redlaunch-native-update   # last update
+journalctl -u 'redlaunch-native-backup@*'   # scheduled backups
+systemctl list-timers 'redlaunch-native-*'  # next scheduled backups
 ```
 
 If you are locked out, reset a password. This also signs out that user's
@@ -217,21 +279,25 @@ unset PASSWORD
 | `/opt/redlaunch-native/bin` | Current and previous program |
 | `/opt/redlaunch-native/runtimes` | Installed runtimes |
 | `/var/lib/redlaunch-native` | Panel database, session key, and the copy made before the last update |
+| `/var/lib/redlaunch-native/backups` | Database backups, by engine and database |
 | `/srv/redlaunch/applications` | Application files and environment files |
 | `/etc/systemd/system/redlaunch-app-*.service` | Generated application services |
+| `/etc/systemd/system/redlaunch-native-backup@*` | Generated backup schedules |
 | `/etc/caddy/Caddyfile` | Generated proxy configuration. The panel replaces manual changes |
 | `/etc/caddy/redlaunch-static.Caddyfile` | Generated configuration for static sites |
 | `/etc/redlaunch-native.env` | Optional settings |
 
 ## Uninstall
 
-This removes the panel, its data, and all runtimes. Caddy and its last
+This removes the panel, its data, **all database backups**, and all runtimes. Caddy and its last
 configuration stay. Clear the default runtimes in the panel first, or their links
-in `/usr/local/bin` remain. Applications keep running, so delete them in the
-panel first as well:
+in `/usr/local/bin` remain. Applications and database engines keep running, so
+delete them in the panel first as well:
 
 ```sh
 systemctl disable --now redlaunch-native redlaunch-native-update
+systemctl stop 'redlaunch-native-backup@*.timer'
+rm -f /etc/systemd/system/redlaunch-native-backup@* /etc/systemd/system/timers.target.wants/redlaunch-native-backup@*
 rm /etc/systemd/system/redlaunch-native.service /etc/systemd/system/redlaunch-native-update.service
 systemctl daemon-reload
 rm -r /opt/redlaunch-native /var/lib/redlaunch-native

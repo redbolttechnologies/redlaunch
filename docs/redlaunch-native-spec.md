@@ -1,7 +1,7 @@
 # Spec: Redlaunch Native
 
-**Status:** Accepted. Phases 0 to 4 are complete. Databases and MCP
-do not exist yet. See the
+**Status:** Accepted. Phases 0 to 5 are complete. MCP does not
+exist yet. See the
 [operator guide](redlaunch-native.md) for what is available.
 
 Redlaunch Native is a small control panel for a single Linux VPS that does not
@@ -240,6 +240,9 @@ root, so an application cannot give itself access.
 | MariaDB | MariaDB apt repository | 11.8 |
 | MySQL | MySQL apt repository | 8.4 LTS |
 
+PostgreSQL 16 and 17, MariaDB 12.3, and MySQL 9.7 LTS can be selected instead.
+MySQL publishes packages for x86-64 only.
+
 - A server can run PostgreSQL together with either MariaDB or MySQL. MariaDB and
   MySQL packages conflict with each other.
 - The major version is selected at installation, with one major version per
@@ -255,16 +258,23 @@ root, so an application cannot give itself access.
   administrator password.
 - Databases, users, grants, connection details, logs, dump import, and the SQL
   workspace work as in Redlaunch. Generated passwords are shown once.
+- Database and user names are unique across engines.
+- SQL entered by a person runs in a client process with its own unprivileged
+  Linux user. In PostgreSQL it has the rights of the database's owner, in MariaDB
+  and MySQL those of a temporary account that can use this database only.
+  Statements and passwords are never passed as process arguments.
 - Minor updates are applied through apt when a user selects **Update**, after a
   warning about the restart.
 - Major upgrades are documented as backup, reinstall, and restore.
-- An engine cannot be removed while it holds managed databases.
+- An engine cannot be removed while it holds managed databases, or databases that
+  were created without the panel.
 
 ### Backups
 
 Scheduled backups, retention, manual backups, and restore work as in Redlaunch,
 using systemd timers and each engine's native dump tools. Backups can be
-downloaded from the panel and are kept when an engine is removed.
+downloaded from the panel and are kept when a database is deleted or an engine is
+removed. A new database with the same name on the same engine can restore them.
 
 Backups are stored only on the server. The UI must state that losing the server
 also loses every backup that has not been downloaded.
@@ -308,8 +318,8 @@ that file strictly and must keep updating.
 | 1. Extraction | Complete. Caddyfile rendering, HTTP security checks, and shared assets are separate packages, and metrics can read cgroup counters |
 | 2. Panel shell | Complete. Installer, sign-in, Caddy, dashboard, and self-update |
 | 3. Runtimes | Complete. Install, track, update, roll back, and remove |
-| 4. Applications | Services, static sites, domains, logs, SSH keys, and API tokens |
-| 5. Databases | Engines, users, backups, restore, and SQL workspace |
+| 4. Applications | Complete. Services, static sites, domains, logs, SSH keys, and API tokens |
+| 5. Databases | Complete. Engines, users, backups, restore, and SQL workspace |
 | 6. MCP | Tools for the features above |
 
 Extraction in phase 1 covers what phase 2 needs. Database code is extracted at
@@ -320,8 +330,7 @@ the start of phase 5, so its boundary is designed against a real second user.
 - The release workflow and an update from a real GitHub release
 - Installation on x86-64, and on a real Proxmox host or commercial LXC VPS,
   before the first release
-- Vendor package upgrades and public HTTPS certificates, in the phases that build
-  those features
+- Public HTTPS certificates
 
 ## Testing
 

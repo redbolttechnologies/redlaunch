@@ -1,0 +1,132 @@
+{{define "database.html"}}
+{{template "layout-start" .}}
+{{$db := .Database}}
+<section class="application-details-page">
+  <nav class="application-details-breadcrumb" aria-label="Breadcrumb"><a href="/databases">Databases</a>{{template "breadcrumb-separator"}}<span aria-current="page">{{$db.Name}}</span></nav>
+  <header class="page-heading service-details-heading">
+    <div class="service-details-title">
+      <div class="page-heading-copy">
+        <div class="service-details-name-row">
+          <h1 id="page-title">{{$db.Name}}</h1>
+          {{template "engine-status" $db.Engine}}
+        </div>
+        <p>{{$db.Engine.Name}} {{$db.Engine.Version}}</p>
+      </div>
+    </div>
+    <div class="service-details-actions"><a class="button button-primary" href="/databases/{{$db.Name}}/sql">Open SQL workspace</a></div>
+  </header>
+  {{template "alerts" .}}
+  {{template "database-credentials" .}}
+  {{if not $db.Engine.Running}}<div class="application-alert application-alert-warning" role="status"><span>{{$db.Engine.Name}} is not running. Start it under <a href="/databases?tab=engines">Engines</a>.</span></div>{{end}}
+
+  <div class="application-tabs" data-application-tabs data-application-initial-tab="{{$db.Tab}}">
+    <div class="application-tablist" role="tablist" aria-label="Database">
+      {{template "application-tab" (tab $db.Tab "connection" "Connection")}}
+      {{template "application-tab" (tab $db.Tab "backups" "Backups")}}
+      {{template "application-tab" (tab $db.Tab "settings" "Settings")}}
+    </div>
+
+    <section class="application-tab-panel" id="connection-panel" role="tabpanel" aria-labelledby="connection-tab" tabindex="0"{{if ne $db.Tab "connection"}} hidden{{end}}>
+      <div class="settings-page">
+      <section class="service-widget" aria-labelledby="connection-title">
+        <header class="service-widget-header"><div class="service-widget-heading"><h2 id="connection-title">Connect from this server</h2><p>Replace <code>PASSWORD</code> with the user's password. A lost password can be replaced under <a href="/databases?tab=users">Users</a>.</p></div></header>
+        <div class="service-widget-body application-form">
+          {{range $i, $connection := $db.Connections}}
+          <div class="field">
+            <label for="connection-{{$i}}">{{.Username}}{{if eq .Username $db.Owner}} (owner){{end}}</label>
+            <input id="connection-{{$i}}" class="databases-technical-value" value="{{.URI}}" readonly autocomplete="off" spellcheck="false">
+            <div><button class="button button-secondary" type="button" data-copy-target="connection-{{$i}}"><span>Copy</span><span class="sr-only"> connection string of {{.Username}}</span></button></div>
+          </div>
+          {{end}}
+        </div>
+      </section>
+      <section class="service-widget" aria-labelledby="tunnel-title">
+        <header class="service-widget-header"><div class="service-widget-heading"><h2 id="tunnel-title">Connect from your computer</h2><p>The database cannot be reached from the internet. Open an SSH tunnel, then connect to <code>127.0.0.1:1{{$db.Engine.Port}}</code>.</p></div></header>
+        <div class="service-widget-body application-form">
+          <div class="field">
+            <label for="tunnel-command">Tunnel command</label>
+            <input id="tunnel-command" class="databases-technical-value" value="ssh -N -L 1{{$db.Engine.Port}}:127.0.0.1:{{$db.Engine.Port}} root@{{.Address}}" readonly autocomplete="off" spellcheck="false">
+            <div><button class="button button-secondary" type="button" data-copy-target="tunnel-command"><span>Copy command</span></button></div>
+          </div>
+        </div>
+      </section>
+      </div>
+    </section>
+
+    <section class="application-tab-panel" id="backups-panel" role="tabpanel" aria-labelledby="backups-tab" tabindex="0"{{if ne $db.Tab "backups"}} hidden{{end}}>
+      <div class="settings-page">
+      <div class="application-alert application-alert-warning" role="note"><span>Backups are stored only on this server. If you lose the server, you lose every backup that you did not download.</span></div>
+      <section class="service-widget" aria-labelledby="backups-title">
+        <header class="service-widget-header">
+          <div class="service-widget-heading"><h2 id="backups-title">Backups</h2>{{with $db.Schedule}}{{if .LastBackupStatus}}<p>Last run {{.LastBackupAt.UTC.Format "2006-01-02 15:04 UTC"}}: {{if eq .LastBackupStatus "failed"}}failed{{else}}successful, {{fileSize .LastBackupSize}}{{end}}.</p>{{end}}{{end}}</div>
+          <form method="post" action="/databases/{{$db.Name}}/backups">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <button class="button button-primary" type="submit"{{if not $db.Engine.Running}} disabled{{end}}>Back up now</button>
+          </form>
+        </header>
+        <div class="service-widget-body">
+          {{if $db.Backups}}
+          <div class="service-environment-table-wrap">
+            <table class="service-environment-table">
+              <caption class="sr-only">Backups of {{$db.Name}}</caption>
+              <thead><tr><th scope="col">Created</th><th scope="col">Size</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {{range $db.Backups}}
+                <tr>
+                  <th scope="row">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</th>
+                  <td>{{fileSize .SizeBytes}}</td>
+                  <td class="application-environment-actions"><div class="application-environment-action-group">
+                    <a class="button button-secondary" href="/database-backups/{{$db.Provider}}/{{$db.Name}}/{{.FileName}}" download>Download<span class="sr-only"> {{.FileName}}</span></a>
+                    <a class="button button-secondary" href="/databases/{{$db.Name}}?tab=backups&amp;action=restore&amp;file={{.FileName}}">Restore<span class="sr-only"> {{.FileName}}</span></a>
+                    <a class="button button-destructive" href="/databases/{{$db.Name}}?tab=backups&amp;action=delete-backup&amp;file={{.FileName}}">Delete<span class="sr-only"> {{.FileName}}</span></a>
+                  </div></td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          {{else}}<p>No backups yet.</p>{{end}}
+        </div>
+      </section>
+      {{with $db.Schedule}}
+      <section class="service-widget" aria-labelledby="schedule-title">
+        <header class="service-widget-header"><div class="service-widget-heading"><h2 id="schedule-title">Schedule</h2><p>Times use the server's time zone.</p></div>{{template "backup-state" .}}</header>
+        <div class="service-widget-body">
+          <form class="application-form" method="post" action="/databases/{{$db.Name}}/backups/schedule" data-backup-schedule-form>
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            <label class="switch-field" for="schedule-enabled">
+              <span class="checkbox-field-copy"><span class="checkbox-field-title">Back up automatically</span></span>
+              <input class="switch-input sr-only" id="schedule-enabled" name="enabled" type="checkbox" role="switch" value="on"{{if .Enabled}} checked{{end}}>
+              <span class="switch-visual" aria-hidden="true"><span></span></span>
+            </label>
+            <div class="backup-schedule-fields">
+              <div class="field"><label for="schedule-type">Frequency</label><select id="schedule-type" name="schedule_type" data-backup-schedule-type><option value="hourly"{{if eq .ScheduleType "hourly"}} selected{{end}}>Hourly</option><option value="daily"{{if eq .ScheduleType "daily"}} selected{{end}}>Daily</option><option value="weekly"{{if eq .ScheduleType "weekly"}} selected{{end}}>Weekly</option></select></div>
+              <div class="field" data-backup-schedule-field="weekday"><label for="schedule-weekday">Weekday</label><select id="schedule-weekday" name="weekday">{{$day := .Weekday}}{{range $db.Weekdays}}<option value="{{.}}"{{if eq . $day}} selected{{end}}>{{capitalize .}}</option>{{end}}</select></div>
+              <div class="field" data-backup-schedule-field="hour"><label for="schedule-hour">Hour</label><input id="schedule-hour" name="hour" type="number" min="0" max="23" value="{{.Hour}}" required></div>
+              <div class="field"><label for="schedule-minute" data-backup-minute-label>Minute</label><input id="schedule-minute" name="minute" type="number" min="0" max="59" value="{{.Minute}}" required></div>
+              <div class="field"><label for="schedule-retention">Keep for days</label><input id="schedule-retention" name="retention_days" type="number" min="1" max="3650" value="{{.RetentionDays}}" required></div>
+            </div>
+            <p class="field-help">Each scheduled run deletes backups older than that, including those you made yourself.</p>
+            <footer class="application-form-actions"><button class="button button-primary" type="submit">Save schedule</button></footer>
+          </form>
+        </div>
+      </section>
+      {{end}}
+      </div>
+    </section>
+
+    <section class="application-tab-panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab" tabindex="0"{{if ne $db.Tab "settings"}} hidden{{end}}>
+      <section class="application-danger-zone" aria-labelledby="danger-zone-title">
+        <header class="application-danger-zone-header"><div><h3 id="danger-zone-title">Danger zone</h3></div></header>
+        <div class="application-danger-zone-action">
+          <div class="application-danger-zone-copy"><h4>Delete database</h4><p>Deletes the database with all of its data. Its users and backups are kept.</p></div>
+          <a class="button button-destructive" href="/databases/{{$db.Name}}?tab=settings&amp;action=delete">Delete database</a>
+        </div>
+      </section>
+    </section>
+  </div>
+</section>
+{{template "confirmation" .}}
+{{with .Progress}}{{template "progress" .}}{{end}}
+{{template "layout-end" .}}
+{{end}}

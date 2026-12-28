@@ -1539,7 +1539,8 @@ h1 {
   gap: var(--space-1);
 }
 
-.application-dialog-alert {
+.application-dialog-alert,
+.application-tab-panel > .settings-page > .application-alert {
   margin-top: 0;
 }
 

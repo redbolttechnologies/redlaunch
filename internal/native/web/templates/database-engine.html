@@ -1,0 +1,24 @@
+{{define "database-engine.html"}}
+{{template "layout-start" .}}
+<section class="application-details-page">
+  <nav class="application-details-breadcrumb" aria-label="Breadcrumb"><a href="/databases?tab=engines">Databases</a>{{template "breadcrumb-separator"}}<span aria-current="page">{{.Engine.Name}}</span></nav>
+  <header class="page-heading service-details-heading">
+    <div class="page-heading-copy">
+      <div class="service-details-name-row"><h1 id="page-title">{{.Engine.Name}}</h1>{{template "engine-status" .Engine}}</div>
+      <p>Version {{.Engine.Version}}</p>
+    </div>
+  </header>
+  {{template "alerts" .}}
+  <section class="service-widget" aria-labelledby="logs-title">
+    <header class="service-widget-header">
+      <div class="service-widget-heading"><h2 id="logs-title">Logs</h2><p>The newest 500 lines.</p></div>
+      <div class="service-log-actions"><a class="button button-secondary service-log-action" href="/database-engines/{{.Engine.ID}}">Refresh</a></div>
+    </header>
+    <div class="service-widget-body">
+      {{if .Engine.Logs}}<ol class="service-logs" tabindex="0" aria-label="Log lines">{{range .Engine.Logs}}<li><code>{{.}}</code></li>{{end}}</ol>
+      {{else}}<div class="service-widget-empty" role="status"><p>Nothing has been logged yet.</p></div>{{end}}
+    </div>
+  </section>
+</section>
+{{template "layout-end" .}}
+{{end}}

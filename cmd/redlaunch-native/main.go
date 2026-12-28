@@ -26,6 +26,7 @@ import (
 	"redlaunch/internal/github"
 	"redlaunch/internal/metrics"
 	"redlaunch/internal/native/apps"
+	"redlaunch/internal/native/databases"
 	"redlaunch/internal/native/install"
 	"redlaunch/internal/native/proxy"
 	"redlaunch/internal/native/runtimes"
@@ -75,6 +76,8 @@ func dispatch(ctx context.Context, args []string, input io.Reader, output io.Wri
 		return install.Host{Runner: system.Commands{}}.WriteUnits(ctx)
 	case "apply-update":
 		return applyUpdate(ctx)
+	case databases.BackupCommand:
+		return runBackup(ctx, args)
 	case apps.ProbeCommand:
 		apps.ProbeSandbox(func(option string) { fmt.Fprintln(output, option) })
 		return nil
@@ -156,6 +159,10 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	databaseService, err := newDatabases(ctx, database)
+	if err != nil {
+		return err
+	}
 	handler, err := web.New(web.Config{
 		Authentication: authentication,
 		Proxy:          proxyService,
@@ -165,6 +172,7 @@ func serve(ctx context.Context, args []string) error {
 		Runtimes:       runtimeService,
 		Applications:   applications,
 		Tokens:         tokens,
+		Databases:      databaseService,
 		PanelAddress:   address,
 		Logger:         logger,
 	})
@@ -201,8 +209,12 @@ func serve(ctx context.Context, args []string) error {
 		if err := applications.Recover(ctx); err != nil && ctx.Err() == nil {
 			logger.Error("check applications", "error", err)
 		}
+		if err := databaseService.Recover(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("check backup schedules", "error", err)
+		}
 	}()
 	go runtimeService.CheckDaily(ctx, func(err error) { logger.Warn("check runtime releases", "error", err) })
+	go databaseService.CheckDaily(ctx, func(err error) { logger.Warn("check database versions", "error", err) })
 	select {
 	case err := <-failed:
 		return fmt.Errorf("serve HTTP: %w", err)
@@ -214,7 +226,33 @@ func serve(ctx context.Context, args []string) error {
 	// Interrupting the package manager can leave the server half configured.
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancelWait()
-	return errors.Join(shutdownErr, proxyService.Wait(waitCtx), runtimeService.Wait(waitCtx))
+	return errors.Join(shutdownErr, proxyService.Wait(waitCtx), runtimeService.Wait(waitCtx), databaseService.Wait(waitCtx))
+}
+
+func newDatabases(ctx context.Context, database *store.Store) (*databases.Service, error) {
+	return databases.New(ctx, databases.Config{Store: database, Runner: system.Commands{}, Architecture: runtime.GOARCH, StateDirectory: stateDirectory()})
+}
+
+// runBackup makes a scheduled backup. A systemd timer starts it in a process of
+// its own, so backups do not depend on the panel.
+func runBackup(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet(databases.BackupCommand, flag.ContinueOnError)
+	id := flags.Int64("database", 0, "database ID")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *id < 1 {
+		return errors.New("use --database ID")
+	}
+	database, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	service, err := newDatabases(ctx, database)
+	if err != nil {
+		return errors.Join(err, database.Close())
+	}
+	return errors.Join(service.RunScheduled(ctx, *id), database.Close())
 }
 
 func listenAddress() (string, error) {

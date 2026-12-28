@@ -16,8 +16,10 @@ import (
 
 	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
+	"redlaunch/internal/databaseui"
 	"redlaunch/internal/metrics"
 	"redlaunch/internal/native/apps"
+	"redlaunch/internal/native/databases"
 	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/proxy"
 	"redlaunch/internal/native/runtimes"
@@ -60,6 +62,7 @@ type Config struct {
 	Runtimes       Runtimes
 	Applications   Applications
 	Tokens         Tokens
+	Databases      Databases
 	// PanelAddress is where API requests from this server go.
 	PanelAddress string
 	Logger       *slog.Logger
@@ -74,6 +77,7 @@ type Handler struct {
 	runtimes     Runtimes
 	applications Applications
 	tokens       Tokens
+	databases    Databases
 	panelAddress string
 	logger       *slog.Logger
 	templates    *template.Template
@@ -114,6 +118,15 @@ type page struct {
 	Application     *applicationPage
 	ProxySettings   *proxySettingsPage
 	Access          *access
+
+	Databases   *databasesPage
+	Database    *databasePage
+	Engine      *enginePage
+	Workspace   *databaseui.Workspace
+	Credentials *databases.Credentials
+	Confirm     *confirmation
+	// WorkspaceDatabase is the database of Workspace.
+	WorkspaceDatabase *databaseRow
 }
 
 // progress is the dialog that follows a background operation.
@@ -136,13 +149,15 @@ func New(config Config) (*Handler, error) {
 	if config.Authentication == nil || !config.Authentication.Enabled() {
 		return nil, errors.New("authentication is required")
 	}
-	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Runtimes == nil || config.Applications == nil || config.Tokens == nil || config.PanelAddress == "" || config.Logger == nil {
-		return nil, errors.New("proxy, metrics, users, updater, runtimes, applications, tokens, panel address, and logger are required")
+	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Runtimes == nil || config.Applications == nil || config.Tokens == nil || config.Databases == nil || config.PanelAddress == "" || config.Logger == nil {
+		return nil, errors.New("proxy, metrics, users, updater, runtimes, applications, tokens, databases, panel address, and logger are required")
 	}
 	templates, err := template.New("native").Funcs(template.FuncMap{
-		"percent": func(value float64) string { return fmt.Sprintf("%.1f%%", max(value, 0)) },
-		"size":    size,
-		"ratio":   ratio,
+		"percent":    func(value float64) string { return fmt.Sprintf("%.1f%%", max(value, 0)) },
+		"size":       size,
+		"fileSize":   func(bytes int64) string { return size(uint64(max(bytes, 0))) },
+		"ratio":      ratio,
+		"capitalize": func(word string) string { return strings.ToUpper(word[:1]) + word[1:] },
 		"tab": func(current, id, label string) tabLink {
 			return tabLink{ID: id, Label: label, Selected: current == id}
 		},
@@ -151,7 +166,10 @@ func New(config Config) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, runtimes: config.Runtimes, applications: config.Applications, tokens: config.Tokens, panelAddress: config.PanelAddress, logger: config.Logger, templates: templates, address: localAddress()}
+	if templates, err = templates.ParseFS(databaseui.Templates, "templates/*.html"); err != nil {
+		return nil, fmt.Errorf("parse shared templates: %w", err)
+	}
+	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, runtimes: config.Runtimes, applications: config.Applications, tokens: config.Tokens, databases: config.Databases, panelAddress: config.PanelAddress, logger: config.Logger, templates: templates, address: localAddress()}
 	if h.hostname, err = os.Hostname(); err != nil {
 		h.hostname = "Unavailable"
 	}
@@ -235,6 +253,27 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("POST /runtimes/restart", h.afterSetup(h.restartRuntimeApplications))
 	mux.HandleFunc("GET /runtimes/progress", h.afterSetup(h.runtimeProgressPage))
 	mux.HandleFunc("GET /runtimes/progress/status", h.afterSetup(h.runtimeStatus))
+	mux.HandleFunc("GET /databases", h.afterSetup(h.databasesPage))
+	mux.HandleFunc("POST /databases", h.afterSetup(h.createDatabase))
+	mux.HandleFunc("GET /databases/{name}", h.afterSetup(h.databasePage))
+	mux.HandleFunc("POST /databases/{name}/delete", h.afterSetup(h.deleteDatabase))
+	mux.HandleFunc("GET /databases/{name}/sql", h.afterSetup(h.sqlWorkspace))
+	mux.HandleFunc("POST /databases/{name}/sql/query", h.afterSetup(h.runQuery))
+	mux.HandleFunc("POST /databases/{name}/sql/import", h.afterSetup(h.importDump))
+	mux.HandleFunc("POST /databases/{name}/backups", h.afterSetup(h.runBackup))
+	mux.HandleFunc("POST /databases/{name}/backups/schedule", h.afterSetup(h.saveBackupSchedule))
+	mux.HandleFunc("POST /databases/{name}/backups/restore", h.afterSetup(h.restoreBackup))
+	mux.HandleFunc("GET /database-backups/{engine}/{name}/{file}", h.afterSetup(h.downloadBackup))
+	mux.HandleFunc("POST /database-backups/{engine}/{name}/delete", h.afterSetup(h.deleteBackup))
+	mux.HandleFunc("POST /database-users", h.afterSetup(h.createDatabaseUser))
+	mux.HandleFunc("POST /database-users/password", h.afterSetup(h.resetDatabasePassword))
+	mux.HandleFunc("POST /database-users/access", h.afterSetup(h.setDatabaseAccess))
+	mux.HandleFunc("POST /database-users/delete", h.afterSetup(h.deleteDatabaseUser))
+	mux.HandleFunc("POST /database-engines/check", h.afterSetup(h.checkEngines))
+	mux.HandleFunc("GET /database-engines/{engine}", h.afterSetup(h.enginePage))
+	mux.HandleFunc("POST /database-engines/{engine}/{action}", h.afterSetup(h.changeEngine))
+	mux.HandleFunc("GET /database-progress", h.afterSetup(h.databaseProgressPage))
+	mux.HandleFunc("GET /database-progress/status", h.afterSetup(h.databaseStatus))
 	mux.HandleFunc("GET /settings", h.afterSetup(h.settings))
 	mux.HandleFunc("POST /settings/domain", h.afterSetup(h.saveDomain))
 	mux.HandleFunc("POST /settings/users", h.afterSetup(h.createUser))
