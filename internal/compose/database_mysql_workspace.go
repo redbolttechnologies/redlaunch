@@ -7,26 +7,9 @@ import (
 	"io"
 	"os/exec"
 	"strings"
-	"time"
-	"unicode/utf8"
-)
 
-// workspaceClient returns the client binary of a flavor, the session limits
-// applied to interactive queries, and the options that turn off the client's
-// own commands. The mysql client runs `system`, `source`, `tee` and similar
-// commands itself, inside the container, so --binary-mode (which stops parsing
-// every client command except \C and DELIMITER) is always on, and the options
-// below disable the remaining file and shell access of each flavor.
-func (f MySQLFlavor) workspaceClient() (client, limits, hardening string, err error) {
-	switch f {
-	case MySQLFlavorMariaDB:
-		return "mariadb", "SET SESSION max_statement_time=30, lock_wait_timeout=5, innodb_lock_wait_timeout=5", "--sandbox", nil
-	case MySQLFlavorMySQL:
-		return "mysql", "SET SESSION max_execution_time=30000, lock_wait_timeout=5, innodb_lock_wait_timeout=5", "--skip-system-command", nil
-	default:
-		return "", "", "", errors.New("unsupported MySQL flavor")
-	}
-}
+	"redlaunch/internal/dbengine"
+)
 
 // mysqlWorkspaceScript logs in as a temporary account. The first stdin line is
 // that account's password; the rest of stdin is the SQL. The login and the
@@ -47,8 +30,9 @@ func validMySQLWorkspaceArguments(serviceName, database, login, password string)
 }
 
 func (r CommandRunner) mysqlWorkspaceCommand(ctx context.Context, projectDir, serviceName string, flavor MySQLFlavor, database, login, password, format string, limited bool, body []byte) (*exec.Cmd, error) {
-	client, limits, hardening, err := flavor.workspaceClient()
-	if err != nil {
+	client, _, toolsErr := flavor.Tools()
+	limits, hardening, err := flavor.Workspace()
+	if err = errors.Join(toolsErr, err); err != nil {
 		return nil, err
 	}
 	if !limited {
@@ -81,7 +65,7 @@ func (r CommandRunner) QueryMySQLDatabase(ctx context.Context, projectDir, servi
 	if !validMySQLWorkspaceArguments(serviceName, database, login, password) || strings.TrimSpace(sql) == "" || strings.ContainsRune(sql, 0) {
 		return "", errors.New("invalid database query arguments")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, dbengine.QueryTimeout)
 	defer cancel()
 	format := "--batch"
 	if table {
@@ -102,13 +86,13 @@ func (r CommandRunner) QueryMySQLDatabase(ctx context.Context, projectDir, servi
 // temporary account limited to that database. The client stops at the first
 // error, and no diagnostics are exposed because they may contain dump data.
 func (r CommandRunner) ImportMySQLDatabase(ctx context.Context, projectDir, serviceName string, flavor MySQLFlavor, database, login, password string, contents []byte) error {
-	if !validMySQLWorkspaceArguments(serviceName, database, login, password) || len(contents) == 0 || len(contents) > maxDatabaseDumpBytes {
+	if !validMySQLWorkspaceArguments(serviceName, database, login, password) {
 		return errors.New("invalid dump import arguments")
 	}
-	if !utf8.Valid(contents) || bytes.ContainsRune(contents, 0) {
-		return errors.New("dump must be UTF-8 SQL")
+	if err := dbengine.ValidateMySQLDump(contents); err != nil {
+		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, dbengine.ImportTimeout)
 	defer cancel()
 	command, err := r.mysqlWorkspaceCommand(ctx, projectDir, serviceName, flavor, database, login, password, "--batch", false, contents)
 	if err != nil {

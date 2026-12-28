@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/backupfile"
 )
 
 type backupRepositoryFake struct {
@@ -441,11 +442,11 @@ func TestBackupServiceScheduledRunRefusesDisabledScheduleAndRecordsFailure(t *te
 }
 
 func TestBackupOperationDeadlineBoundsUnboundedCallers(t *testing.T) {
-	ctx, cancel := withBackupOperationDeadline(context.Background())
+	ctx, cancel := backupfile.WithDeadline(context.Background())
 	defer cancel()
 	deadline, ok := ctx.Deadline()
 	if !ok {
-		t.Fatal("withBackupOperationDeadline(background) has no deadline, want 25-minute cap")
+		t.Fatal("backupfile.WithDeadline(background) has no deadline, want 25-minute cap")
 	}
 	if remaining := time.Until(deadline); remaining <= 0 || remaining > backupOperationTimeout {
 		t.Fatalf("unbounded operation deadline in %v, want (0, %v]", remaining, backupOperationTimeout)
@@ -456,7 +457,7 @@ func TestBackupOperationDeadlineBoundsUnboundedCallers(t *testing.T) {
 
 	short, shortCancel := context.WithTimeout(context.Background(), time.Minute)
 	defer shortCancel()
-	capped, cancelCapped := withBackupOperationDeadline(short)
+	capped, cancelCapped := backupfile.WithDeadline(short)
 	defer cancelCapped()
 	if deadline, ok := capped.Deadline(); !ok || time.Until(deadline) > time.Minute {
 		t.Fatalf("short caller deadline = %v, want the caller's own 1-minute bound preserved", deadline)

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -17,9 +16,10 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/backupfile"
 )
 
-const backupDirectoryMode os.FileMode = 0o700
+const backupDirectoryMode = backupfile.DirectoryMode
 
 // BackupRepository is the persistence capability required by database backup
 // operations.
@@ -47,16 +47,9 @@ type backupDeletionStateRepository interface {
 }
 
 const backupLeaseDuration = 30 * time.Minute
-const backupTemporaryRetention = 24 * time.Hour
 
-// backupOperationTimeout bounds every lease-holding backup operation below the
-// lease window so a live owner can never still be running when its lease
-// expires. Web jobs carry a shorter 15-minute tracked-job deadline; this cap
-// exists for direct service callers and the backup-run CLI, which otherwise
-// pass an unbounded signal context. The generated systemd unit kills overruns
-// at the same boundary. Lease expiry then only handles true process death,
-// never a still-running owner.
-const backupOperationTimeout = 25 * time.Minute
+// backupOperationTimeout keeps every operation below the lease window.
+const backupOperationTimeout = backupfile.Timeout
 
 // backup systemd execution timeout, kept equal to the operation cap so the
 // manager and systemd agree on the overrun boundary.
@@ -340,7 +333,7 @@ func mapBackupSchedulerError(prefix string, err error) error {
 // RunBackupNow creates a backup immediately when the database service is
 // running, whether or not a schedule is enabled.
 func (s *BackupService) RunBackupNow(ctx context.Context, applicationID int64, serviceName string) (application.Backup, error) {
-	ctx, cancel := withBackupOperationDeadline(ctx)
+	ctx, cancel := backupfile.WithDeadline(ctx)
 	defer cancel()
 	item, service, err := s.findDatabaseService(ctx, applicationID, serviceName)
 	if err != nil {
@@ -364,7 +357,7 @@ func (s *BackupService) RunBackupNow(ctx context.Context, applicationID int64, s
 // is checked again so a queued one-shot invocation cannot run after a user has
 // disabled the timer.
 func (s *BackupService) RunScheduledBackup(ctx context.Context, applicationID, serviceID int64) (application.Backup, error) {
-	ctx, cancel := withBackupOperationDeadline(ctx)
+	ctx, cancel := backupfile.WithDeadline(ctx)
 	defer cancel()
 	item, service, err := s.findDatabaseServiceByID(ctx, applicationID, serviceID)
 	if err != nil {
@@ -383,7 +376,7 @@ func (s *BackupService) RunScheduledBackup(ctx context.Context, applicationID, s
 
 // RestoreBackup restores a recorded backup file into its own database service.
 func (s *BackupService) RestoreBackup(ctx context.Context, applicationID int64, serviceName, fileName string) error {
-	ctx, cancel := withBackupOperationDeadline(ctx)
+	ctx, cancel := backupfile.WithDeadline(ctx)
 	defer cancel()
 	item, service, err := s.findDatabaseService(ctx, applicationID, serviceName)
 	if err != nil {
@@ -421,7 +414,7 @@ func (s *BackupService) RestoreBackup(ctx context.Context, applicationID int64, 
 	if _, err := inspectBackupDirectory(s.backupRoot, item.FolderName, service.Name); err != nil {
 		return fmt.Errorf("inspect backup location: %w", err)
 	}
-	path, err := safeBackupPath(location, selected.FileName)
+	path, err := backupfile.Path(location, selected.FileName)
 	if err != nil {
 		return err
 	}
@@ -432,7 +425,7 @@ func (s *BackupService) RestoreBackup(ctx context.Context, applicationID int64, 
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return errors.New("backup file must be a regular file")
 	}
-	if err := validatePlainSQLDump(path); err != nil {
+	if err := backupfile.ValidatePlainSQL(path); err != nil {
 		return err
 	}
 	directory, err := s.managedApplicationDirectory(item)
@@ -449,7 +442,7 @@ func (s *BackupService) RestoreBackup(ctx context.Context, applicationID int64, 
 // file is removed first so a failed filesystem operation never loses the
 // record of a backup that still exists.
 func (s *BackupService) DeleteBackup(ctx context.Context, applicationID int64, serviceName, fileName string) error {
-	ctx, cancel := withBackupOperationDeadline(ctx)
+	ctx, cancel := backupfile.WithDeadline(ctx)
 	defer cancel()
 	item, service, err := s.findDatabaseService(ctx, applicationID, serviceName)
 	if err != nil {
@@ -491,7 +484,7 @@ func (s *BackupService) DeleteBackup(ctx context.Context, applicationID int64, s
 	if err != nil {
 		return fmt.Errorf("inspect backup location: %w", err)
 	}
-	path, err := safeBackupPath(directory, fileName)
+	path, err := backupfile.Path(directory, fileName)
 	if err != nil {
 		return err
 	}
@@ -551,7 +544,7 @@ func (s *BackupService) OpenBackup(ctx context.Context, applicationID int64, ser
 	if err != nil {
 		return nil, application.Backup{}, fmt.Errorf("inspect backup location: %w", err)
 	}
-	path, err := safeBackupPath(directory, selected.FileName)
+	path, err := backupfile.Path(directory, selected.FileName)
 	if err != nil {
 		return nil, application.Backup{}, err
 	}
@@ -618,7 +611,7 @@ func (s *BackupService) runBackup(ctx context.Context, item application.Applicat
 	}
 
 	now := s.clock().UTC()
-	if err := recoverAbandonedTemporaryBackups(location, now); err != nil {
+	if err := backupfile.RemoveAbandoned(location, now); err != nil {
 		return application.Backup{}, fmt.Errorf("recover temporary backup files: %w", err)
 	}
 	temporary, err := os.CreateTemp(location, ".redlaunch-backup-*.sql")
@@ -659,12 +652,12 @@ func (s *BackupService) runBackup(ctx context.Context, item application.Applicat
 		s.recordBackupFailure(ctx, schedule, location, now)
 		return application.Backup{}, fmt.Errorf("protect completed backup: %w", err)
 	}
-	if err := syncRegularFile(temporaryPath); err != nil {
+	if err := backupfile.Sync(temporaryPath); err != nil {
 		s.recordBackupFailure(ctx, schedule, location, now)
 		return application.Backup{}, fmt.Errorf("sync completed backup: %w", err)
 	}
 
-	fileName, path, err := commitBackupFile(temporaryPath, location, now)
+	fileName, path, err := backupfile.Commit(temporaryPath, location, now)
 	if err != nil {
 		s.recordBackupFailure(ctx, schedule, location, now)
 		return application.Backup{}, fmt.Errorf("save completed backup: %w", err)
@@ -716,7 +709,7 @@ func (s *BackupService) applyRetention(ctx context.Context, serviceID int64, loc
 		if err != nil {
 			continue
 		}
-		path, err := safeBackupPath(location, fileName)
+		path, err := backupfile.Path(location, fileName)
 		if err != nil {
 			continue
 		}
@@ -918,7 +911,7 @@ func (s *BackupService) renderUnits(applicationID, serviceID int64, schedule app
 	serviceArgs = append(serviceArgs, "--projects-root", s.projectsRoot, "--backup-root", s.backupRoot)
 	execStart := make([]string, 0, len(serviceArgs))
 	for _, arg := range serviceArgs {
-		execStart = append(execStart, quoteSystemdArgument(arg))
+		execStart = append(execStart, backupfile.QuoteUnitArgument(arg))
 	}
 	serviceContents := "[Unit]\n" +
 		"Description=Redlaunch database backup service\n" +
@@ -935,7 +928,7 @@ func (s *BackupService) renderUnits(applicationID, serviceID int64, schedule app
 	timerContents := "[Unit]\n" +
 		"Description=Redlaunch database backup timer\n\n" +
 		"[Timer]\n" +
-		"OnCalendar=" + backupCalendarExpression(schedule) + "\n" +
+		"OnCalendar=" + backupfile.Calendar(schedule) + "\n" +
 		"Persistent=true\n" +
 		"Unit=" + serviceUnitName + "\n\n" +
 		"[Install]\n" +
@@ -949,64 +942,6 @@ func backupServiceUnitName(applicationID, serviceID int64) string {
 
 func backupTimerUnitName(applicationID, serviceID int64) string {
 	return "redlaunch-backup-a" + strconv.FormatInt(applicationID, 10) + "-s" + strconv.FormatInt(serviceID, 10) + ".timer"
-}
-
-func backupCalendarExpression(schedule application.BackupSchedule) string {
-	switch schedule.ScheduleType {
-	case application.BackupScheduleHourly:
-		return fmt.Sprintf("*-*-* *:%02d:00", schedule.Minute)
-	case application.BackupScheduleWeekly:
-		return fmt.Sprintf("%s *-*-* %02d:%02d:00", systemdWeekday(schedule.Weekday), schedule.Hour, schedule.Minute)
-	default:
-		return fmt.Sprintf("*-*-* %02d:%02d:00", schedule.Hour, schedule.Minute)
-	}
-}
-
-func systemdWeekday(value string) string {
-	switch strings.ToLower(value) {
-	case "monday":
-		return "Mon"
-	case "tuesday":
-		return "Tue"
-	case "wednesday":
-		return "Wed"
-	case "thursday":
-		return "Thu"
-	case "friday":
-		return "Fri"
-	case "saturday":
-		return "Sat"
-	case "sunday":
-		return "Sun"
-	default:
-		return "Mon"
-	}
-}
-
-func quoteSystemdArgument(value string) string {
-	var builder strings.Builder
-	builder.WriteByte('"')
-	for _, character := range value {
-		switch character {
-		case '\\', '"':
-			builder.WriteByte('\\')
-			builder.WriteRune(character)
-		case '\n':
-			builder.WriteString(`\n`)
-		case '\r':
-			builder.WriteString(`\r`)
-		case '\t':
-			builder.WriteString(`\t`)
-		case '%':
-			// Percent specifiers are expanded by systemd in ExecStart. Escape
-			// them so configured paths remain literal arguments.
-			builder.WriteString(`%%`)
-		default:
-			builder.WriteRune(character)
-		}
-	}
-	builder.WriteByte('"')
-	return builder.String()
 }
 
 func absoluteManagedPath(value, label string) (string, error) {
@@ -1031,34 +966,14 @@ func ensureBackupDirectory(root, folderName, serviceName string) error {
 	if _, err := application.ValidateServiceName(serviceName); err != nil {
 		return err
 	}
-	if err := ensurePrivateDirectory(root); err != nil {
+	if err := backupfile.EnsureDirectory(root); err != nil {
 		return err
 	}
 	applicationDirectory := filepath.Join(root, folderName)
-	if err := ensurePrivateDirectory(applicationDirectory); err != nil {
+	if err := backupfile.EnsureDirectory(applicationDirectory); err != nil {
 		return err
 	}
-	return ensurePrivateDirectory(filepath.Join(applicationDirectory, serviceName))
-}
-
-func ensurePrivateDirectory(path string) error {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(path, backupDirectoryMode); err != nil {
-			return err
-		}
-		info, err = os.Lstat(path)
-	}
-	if err != nil {
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return errors.New("backup path must be a directory")
-	}
-	if err := os.Chmod(path, backupDirectoryMode); err != nil {
-		return err
-	}
-	return nil
+	return backupfile.EnsureDirectory(filepath.Join(applicationDirectory, serviceName))
 }
 
 func inspectBackupDirectory(root, folderName, serviceName string) (string, error) {
@@ -1080,44 +995,6 @@ func inspectBackupDirectory(root, folderName, serviceName string) (string, error
 	return filepath.Join(root, folderName, serviceName), nil
 }
 
-func safeBackupPath(directory, fileName string) (string, error) {
-	fileName, err := application.ValidateBackupFileName(fileName)
-	if err != nil {
-		return "", err
-	}
-	path := filepath.Join(directory, fileName)
-	relative, err := filepath.Rel(directory, path)
-	if err != nil || relative != fileName || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return "", errors.New("backup file is outside the backup directory")
-	}
-	return path, nil
-}
-
-// validatePlainSQLDump establishes the supported restore format contract:
-// only plain-text SQL dumps produced by pg_dump may be restored through the
-// single-transaction psql path. Custom/tar/directory archives start with the
-// PGDMP magic or binary framing and are rejected before any database work.
-func validatePlainSQLDump(path string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("inspect backup file: %w", err)
-	}
-	defer file.Close()
-	header := make([]byte, 512)
-	n, err := file.Read(header)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("inspect backup file: %w", err)
-	}
-	header = header[:n]
-	if bytes.HasPrefix(header, []byte("PGDMP")) {
-		return application.ErrBackupFormatUnsupported
-	}
-	if bytes.IndexByte(header, 0) >= 0 {
-		return application.ErrBackupFormatUnsupported
-	}
-	return nil
-}
-
 func nextBackupFileName(directory string, at time.Time) (string, error) {
 	base := "backup-" + at.UTC().Format("20060102-150405.000000000Z")
 	for index := 0; index < 1000; index++ {
@@ -1125,7 +1002,7 @@ func nextBackupFileName(directory string, at time.Time) (string, error) {
 		if index > 0 {
 			name = base + "-" + strconv.Itoa(index) + ".sql"
 		}
-		path, err := safeBackupPath(directory, name)
+		path, err := backupfile.Path(directory, name)
 		if err != nil {
 			return "", err
 		}
@@ -1138,107 +1015,6 @@ func nextBackupFileName(directory string, at time.Time) (string, error) {
 		}
 	}
 	return "", errors.New("could not allocate a unique backup file name")
-}
-
-func safeTemporaryBackupPath(directory, fileName string) (string, error) {
-	if fileName == "" || filepath.Base(fileName) != fileName || strings.ContainsAny(fileName, `/\\`) {
-		return "", errors.New("temporary backup file is outside the backup directory")
-	}
-	path := filepath.Join(directory, fileName)
-	relative, err := filepath.Rel(directory, path)
-	if err != nil || relative != fileName || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return "", errors.New("temporary backup file is outside the backup directory")
-	}
-	return path, nil
-}
-
-func commitBackupFile(temporaryPath, directory string, at time.Time) (string, string, error) {
-	base := "backup-" + at.UTC().Format("20060102-150405.000000000Z")
-	for index := 0; index < 1000; index++ {
-		fileName := base + ".sql"
-		if index > 0 {
-			fileName = base + "-" + strconv.Itoa(index) + ".sql"
-		}
-		path, err := safeBackupPath(directory, fileName)
-		if err != nil {
-			return "", "", err
-		}
-		// Hard-linking the completed temporary file reserves the final name
-		// atomically and never overwrites a concurrent backup.
-		if err := os.Link(temporaryPath, path); err != nil {
-			if errors.Is(err, os.ErrExist) {
-				continue
-			}
-			return "", "", err
-		}
-		if err := os.Remove(temporaryPath); err != nil {
-			_ = os.Remove(path)
-			return "", "", err
-		}
-		if err := syncDirectory(directory); err != nil {
-			cleanupErr := os.Remove(path)
-			if cleanupErr == nil {
-				cleanupErr = syncDirectory(directory)
-			}
-			if cleanupErr != nil {
-				return "", "", errors.Join(err, fmt.Errorf("remove unpublished backup file: %w", cleanupErr))
-			}
-			return "", "", err
-		}
-		return fileName, path, nil
-	}
-	return "", "", errors.New("could not allocate a unique backup file name")
-}
-
-func recoverAbandonedTemporaryBackups(directory string, now time.Time) error {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return err
-	}
-	removed := false
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, ".redlaunch-backup-") || !strings.HasSuffix(name, ".sql") {
-			continue
-		}
-		path, err := safeTemporaryBackupPath(directory, name)
-		if err != nil {
-			continue
-		}
-		info, err := os.Lstat(path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			continue
-		}
-		if now.Sub(info.ModTime()) <= backupTemporaryRetention {
-			continue
-		}
-		if err := os.Remove(path); err != nil {
-			return err
-		}
-		removed = true
-	}
-	if removed {
-		return syncDirectory(directory)
-	}
-	return nil
-}
-
-func syncRegularFile(path string) error {
-	file, err := os.OpenFile(path, os.O_RDONLY, 0)
-	if err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return err
-	}
-	return file.Close()
 }
 
 func syncDirectory(path string) error {
@@ -1312,21 +1088,6 @@ func (s *BackupService) ensureApplicationNotDeleting(ctx context.Context, applic
 		return application.ErrApplicationDeletionInProgress
 	}
 	return nil
-}
-
-// withBackupOperationDeadline caps a lease-holding operation below the lease
-// window. Callers with an earlier deadline (such as the 15-minute web tracked
-// jobs) keep their own shorter bound; unbounded callers such as backup-run
-// and direct service uses gain the 25-minute cap. The returned cancel must be
-// deferred by the caller.
-func withBackupOperationDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= backupOperationTimeout {
-		return context.WithCancel(ctx)
-	}
-	return context.WithTimeout(ctx, backupOperationTimeout)
 }
 
 func (noBackupScheduler) Install(context.Context, string, string, string, string) error {

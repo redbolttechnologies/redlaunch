@@ -228,12 +228,3 @@ func TestStartServiceRefusesPostgresDrift(t *testing.T) {
 		t.Fatalf("recreated services = %v, want none", runner.upCalls)
 	}
 }
-
-func TestPostgresQuoteHelpers(t *testing.T) {
-	if got := postgresQuoteIdentifier(`we"ird`); got != `"we""ird"` {
-		t.Fatalf("identifier = %q, want quoted", got)
-	}
-	if got := postgresQuoteLiteral("o'brien"); got != `'o''brien'` {
-		t.Fatalf("literal = %q, want escaped", got)
-	}
-}

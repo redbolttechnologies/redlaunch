@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"redlaunch/internal/application"
 )
 
 // fakeMySQLDocker records the arguments and stdin of the final docker exec and
@@ -230,7 +232,7 @@ func TestCommandRunnerImportMySQLDatabaseSendsPasswordThenDump(t *testing.T) {
 	if stdin != "pw\n"+dump || !strings.Contains(script, "--binary-mode --skip-system-command --batch") || strings.Contains(script, "--init-command") {
 		t.Fatalf("script = %s, stdin = %q", script, stdin)
 	}
-	for _, contents := range [][]byte{nil, []byte("a\x00b"), []byte("\xff\xfe"), make([]byte, maxDatabaseDumpBytes+1)} {
+	for _, contents := range [][]byte{nil, []byte("a\x00b"), []byte("\xff\xfe"), make([]byte, application.DatabaseDumpMaxBytes+1)} {
 		if err := (CommandRunner{}).ImportMySQLDatabase(t.Context(), t.TempDir(), "db", MySQLFlavorMySQL, "shop", "rlws_ab", "pw", contents); err == nil {
 			t.Fatal("accepted an invalid dump")
 		}

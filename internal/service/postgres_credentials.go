@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/dbengine"
 )
 
 // postgresCredentialsInput is validated inside UpdatePostgreSQLCredentials; the
@@ -143,20 +143,20 @@ func (s *Applications) UpdatePostgreSQLCredentials(ctx context.Context, applicat
 	rename := newUser != currentUser
 	if rename {
 		if _, err := execRunner.ExecPostgresSQL(ctx, directory, serviceName,
-			"ALTER ROLE "+postgresQuoteIdentifier(currentUser)+" RENAME TO "+postgresQuoteIdentifier(newUser)); err != nil {
-			return application.Service{}, fmt.Errorf("rename PostgreSQL role: %w", sanitizePostgresError(err, currentUser, newUser, currentPassword, effectivePassword))
+			"ALTER ROLE "+dbengine.PostgresIdentifier(currentUser)+" RENAME TO "+dbengine.PostgresIdentifier(newUser)); err != nil {
+			return application.Service{}, fmt.Errorf("rename PostgreSQL role: %w", dbengine.Redact(err, currentUser, newUser, currentPassword, effectivePassword))
 		}
 	}
 	// A rename preserves the existing password; set it explicitly only when
 	// the operator supplied a new one.
 	if !keepPassword {
 		if _, err := execRunner.ExecPostgresSQL(ctx, directory, serviceName,
-			"ALTER ROLE "+postgresQuoteIdentifier(newUser)+" WITH PASSWORD "+postgresQuoteLiteral(effectivePassword)); err != nil {
+			"ALTER ROLE "+dbengine.PostgresIdentifier(newUser)+" WITH PASSWORD "+dbengine.PostgresLiteral(effectivePassword)); err != nil {
 			if rename {
 				_, _ = execRunner.ExecPostgresSQL(ctx, directory, serviceName,
-					"ALTER ROLE "+postgresQuoteIdentifier(newUser)+" RENAME TO "+postgresQuoteIdentifier(currentUser))
+					"ALTER ROLE "+dbengine.PostgresIdentifier(newUser)+" RENAME TO "+dbengine.PostgresIdentifier(currentUser))
 			}
-			return application.Service{}, fmt.Errorf("update PostgreSQL password: %w", sanitizePostgresError(err, currentUser, newUser, currentPassword, effectivePassword))
+			return application.Service{}, fmt.Errorf("update PostgreSQL password: %w", dbengine.Redact(err, currentUser, newUser, currentPassword, effectivePassword))
 		}
 	}
 
@@ -261,10 +261,10 @@ func (s *Applications) UpdatePostgreSQLCredentials(ctx context.Context, applicat
 	}
 
 	if err := s.startManagedService(ctx, directory, serviceName); err != nil {
-		return updated, fmt.Errorf("restart PostgreSQL service: %w", sanitizePostgresError(err, currentUser, newUser, currentPassword, effectivePassword))
+		return updated, fmt.Errorf("restart PostgreSQL service: %w", dbengine.Redact(err, currentUser, newUser, currentPassword, effectivePassword))
 	}
 	if _, err := execRunner.ExecPostgresSQL(ctx, directory, serviceName, "SELECT 1"); err != nil {
-		return updated, fmt.Errorf("verify PostgreSQL credentials: %w", sanitizePostgresError(err, currentUser, newUser, currentPassword, effectivePassword))
+		return updated, fmt.Errorf("verify PostgreSQL credentials: %w", dbengine.Redact(err, currentUser, newUser, currentPassword, effectivePassword))
 	}
 	return updated, nil
 }
@@ -273,14 +273,14 @@ func rollbackPostgresRole(ctx context.Context, runner postgresExecRunner, direct
 	var firstErr error
 	if passwordChanged {
 		if _, err := runner.ExecPostgresSQL(ctx, directory, serviceName,
-			"ALTER ROLE "+postgresQuoteIdentifier(newUser)+" WITH PASSWORD "+postgresQuoteLiteral(oldPassword)); err != nil {
+			"ALTER ROLE "+dbengine.PostgresIdentifier(newUser)+" WITH PASSWORD "+dbengine.PostgresLiteral(oldPassword)); err != nil {
 			firstErr = err
 		}
 		_ = newPassword
 	}
 	if renamed {
 		if _, err := runner.ExecPostgresSQL(ctx, directory, serviceName,
-			"ALTER ROLE "+postgresQuoteIdentifier(newUser)+" RENAME TO "+postgresQuoteIdentifier(oldUser)); err != nil && firstErr == nil {
+			"ALTER ROLE "+dbengine.PostgresIdentifier(newUser)+" RENAME TO "+dbengine.PostgresIdentifier(oldUser)); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -343,29 +343,6 @@ func syncPostgresCredentialsMirror(varsContents string, _ bool, secretsContents 
 		}
 	}
 	return updatedVars, updatedSecrets, nil
-}
-
-func postgresQuoteIdentifier(value string) string {
-	return `"` + strings.ReplaceAll(value, `"`, `""`) + `"`
-}
-
-func postgresQuoteLiteral(value string) string {
-	return `'` + strings.ReplaceAll(value, `'`, `''`) + `'`
-}
-
-// sanitizePostgresError strips credential values from runner diagnostics so
-// passwords never reach logs or HTTP responses.
-func sanitizePostgresError(err error, values ...string) error {
-	if err == nil {
-		return nil
-	}
-	detail := err.Error()
-	for _, value := range values {
-		if value != "" {
-			detail = strings.ReplaceAll(detail, value, "[REDACTED]")
-		}
-	}
-	return errors.New(detail)
 }
 
 // checkPostgresCredentialsDrift compares the desired POSTGRES_USER in the

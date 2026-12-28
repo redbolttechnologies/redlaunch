@@ -5,29 +5,27 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"redlaunch/internal/dbengine"
 )
 
 // MySQLFlavor selects the client tools of a MySQL-compatible official image.
-// MariaDB 11 no longer ships the mysql-named binaries.
-type MySQLFlavor string
+type MySQLFlavor = dbengine.MySQLFlavor
 
 const (
-	MySQLFlavorMariaDB MySQLFlavor = "mariadb"
-	MySQLFlavorMySQL   MySQLFlavor = "mysql"
+	MySQLFlavorMariaDB = dbengine.MySQLFlavorMariaDB
+	MySQLFlavorMySQL   = dbengine.MySQLFlavorMySQL
 )
 
 // mysqlTools returns the client, dump tool, and root password variable that
 // the official image of a flavor provides. The values are fixed script text:
 // nothing user-controlled is ever interpolated into the container shell.
-func (f MySQLFlavor) tools() (client, dump, passwordVariable string, err error) {
-	switch f {
-	case MySQLFlavorMariaDB:
-		return "mariadb", "mariadb-dump", "MARIADB_ROOT_PASSWORD", nil
-	case MySQLFlavorMySQL:
-		return "mysql", "mysqldump", "MYSQL_ROOT_PASSWORD", nil
-	default:
-		return "", "", "", errors.New("unsupported MySQL flavor")
+func mysqlTools(flavor MySQLFlavor) (client, dump, passwordVariable string, err error) {
+	client, dump, err = flavor.Tools()
+	if flavor == MySQLFlavorMariaDB {
+		return client, dump, "MARIADB_ROOT_PASSWORD", err
 	}
+	return client, dump, "MYSQL_ROOT_PASSWORD", err
 }
 
 // mysqlConnection authenticates as root over loopback TCP. Loopback is used
@@ -44,7 +42,7 @@ func mysqlConnection(tool, passwordVariable string) string {
 // statements travel on stdin rather than the command line, so generated
 // passwords stay out of the host process list.
 func (r CommandRunner) ExecMySQLSQL(ctx context.Context, projectDir, serviceName string, flavor MySQLFlavor, sql string) (string, error) {
-	client, _, passwordVariable, err := flavor.tools()
+	client, _, passwordVariable, err := mysqlTools(flavor)
 	if err != nil {
 		return "", err
 	}
@@ -80,7 +78,7 @@ func (r CommandRunner) ExecMySQLSQL(ctx context.Context, projectDir, serviceName
 // MariaDB or MySQL service container. The database name is a single exec
 // argument ("$0") after "--", so it is never parsed by the shell or as an option.
 func (r CommandRunner) BackupMySQL(ctx context.Context, projectDir, serviceName string, flavor MySQLFlavor, database, destination string) error {
-	_, dump, passwordVariable, err := flavor.tools()
+	_, dump, passwordVariable, err := mysqlTools(flavor)
 	if err != nil {
 		return err
 	}
@@ -118,7 +116,7 @@ func (r CommandRunner) BackupMySQL(ctx context.Context, projectDir, serviceName 
 // RestoreMySQL replays a plain SQL dump through the root client inside a
 // MariaDB or MySQL service container. The client stops at the first error.
 func (r CommandRunner) RestoreMySQL(ctx context.Context, projectDir, serviceName string, flavor MySQLFlavor, source string) error {
-	client, _, passwordVariable, err := flavor.tools()
+	client, _, passwordVariable, err := mysqlTools(flavor)
 	if err != nil {
 		return err
 	}

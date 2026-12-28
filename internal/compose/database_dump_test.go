@@ -5,21 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-)
 
-func TestStripDumpRestrictionEnvelope(t *testing.T) {
-	for _, test := range []struct{ input, want string }{
-		{"-- header\n\\restrict abc123\nCOPY x FROM stdin;\n\\restrict data\n\\.\n\\unrestrict abc123\n-- footer\n", "-- header\n\nCOPY x FROM stdin;\n\\restrict data\n\\.\n\n-- footer\n"},
-		{"\\restrict abc\nSELECT 1;\n\\unrestrict xyz", "\\restrict abc\nSELECT 1;\n\\unrestrict xyz"},
-		{"SELECT 1;\n\\restrict abc\n\\unrestrict abc", "SELECT 1;\n\\restrict abc\n\\unrestrict abc"},
-		{"\\restrict abc\nSELECT 1;\n\\unrestrict abc\n\\! true", "\\restrict abc\nSELECT 1;\n\\unrestrict abc\n\\! true"},
-		{"-- header\r\n\\restrict abc\r\nSELECT 1;\r\n\\unrestrict abc\r\n", "-- header\r\n\nSELECT 1;\r\n\n"},
-	} {
-		if got := string(stripDumpRestrictionEnvelope([]byte(test.input))); got != test.want {
-			t.Fatalf("envelope handling: got %q, want %q", got, test.want)
-		}
-	}
-}
+	"redlaunch/internal/application"
+)
 
 func TestImportDatabaseDumpPassesStreamAndRestrictedArguments(t *testing.T) {
 	project := t.TempDir()
@@ -57,7 +45,7 @@ func TestImportDatabaseDumpPassesStreamAndRestrictedArguments(t *testing.T) {
 }
 
 func TestImportDatabaseDumpRejectsInvalidFormat(t *testing.T) {
-	for _, contents := range [][]byte{nil, []byte("SELECT\x00"), {0xff, 0xfe}, []byte(strings.Repeat("x", maxDatabaseDumpBytes+1))} {
+	for _, contents := range [][]byte{nil, []byte("SELECT\x00"), {0xff, 0xfe}, []byte(strings.Repeat("x", application.DatabaseDumpMaxBytes+1))} {
 		if err := (CommandRunner{}).ImportPostgresDatabase(t.Context(), t.TempDir(), "postgres", "shop", "owner", contents); err == nil {
 			t.Fatal("accepted invalid dump")
 		}

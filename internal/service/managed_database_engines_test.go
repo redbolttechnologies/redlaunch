@@ -19,22 +19,6 @@ func createMariaDB(t *testing.T, managed *ManagedDatabases, name, owner string) 
 	return result
 }
 
-func TestMySQLQuotingEscapesHostileValues(t *testing.T) {
-	if got := mysqlQuoteLiteral(`o'brien\`); got != `'o''brien\\'` {
-		t.Fatalf("literal = %s", got)
-	}
-	if got := mysqlQuoteIdentifier("a`b"); got != "`a``b`" {
-		t.Fatalf("identifier = %s", got)
-	}
-	if got := mysqlQuoteLogin("shop"); got != `'shop'@'%'` {
-		t.Fatalf("login = %s", got)
-	}
-	// "_" is a GRANT wildcard; an unescaped name would also match shopXdb.
-	if got := mysqlQuoteGrantTarget("shop_db"); got != "`shop\\_db`.*" {
-		t.Fatalf("grant target = %s", got)
-	}
-}
-
 func TestCreateMariaDBProvisionsEngineOnFirstUse(t *testing.T) {
 	runner := &managedDatabasesRunnerFake{running: true}
 	managed := enabledManagedDatabasesForCreation(t, runner)

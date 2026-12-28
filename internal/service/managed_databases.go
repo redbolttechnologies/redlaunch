@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/backupfile"
 	"redlaunch/internal/compose"
+	"redlaunch/internal/dbengine"
 )
 
 const (
@@ -24,7 +26,6 @@ const (
 	managedDatabaseVolumeKey      = "data"
 	managedDatabaseVolumeName     = "redbolt-databases-data"
 	managedDatabaseProjectLockKey = "managed-databases"
-	managedCleanupTimeout         = 10 * time.Second
 	// managedProvisionTimeout bounds first-use provisioning of an engine:
 	// image pull, database initialization, and the first successful query.
 	managedProvisionTimeout = 10 * time.Minute
@@ -209,7 +210,7 @@ func (s *ManagedDatabases) EnableClusterWithProgress(ctx context.Context, input 
 		return application.ErrManagedDatabasesAlreadyEnabled
 	}
 	if err := s.runner.EnsureNetwork(ctx, applicationNetworkName); err != nil {
-		return fmt.Errorf("ensure managed databases network: %w", sanitizeManagedError(err))
+		return fmt.Errorf("ensure managed databases network: %w", dbengine.Redact(err))
 	}
 
 	password := validated.Password
@@ -323,7 +324,7 @@ func (s *ManagedDatabases) DisableCluster(ctx context.Context) error {
 			return err
 		}
 		if err := s.runner.Stop(ctx, directory, engine.service); err != nil {
-			return fmt.Errorf("stop managed databases: %w", sanitizeManagedError(err))
+			return fmt.Errorf("stop managed databases: %w", dbengine.Redact(err))
 		}
 	}
 	cluster.Enabled = false
@@ -353,12 +354,12 @@ func (s *ManagedDatabases) StartCluster(ctx context.Context, provider string) er
 		return err
 	}
 	if err := s.runner.EnsureNetwork(ctx, applicationNetworkName); err != nil {
-		return fmt.Errorf("ensure managed databases network: %w", sanitizeManagedError(err))
+		return fmt.Errorf("ensure managed databases network: %w", dbengine.Redact(err))
 	}
 	// Up also recovers an enabled cluster whose first launch failed before
 	// creating its container. Existing environment files and volumes are reused.
 	if err := s.runner.Up(ctx, directory); err != nil {
-		return fmt.Errorf("start managed databases: %w", sanitizeManagedError(err))
+		return fmt.Errorf("start managed databases: %w", dbengine.Redact(err))
 	}
 	return nil
 }
@@ -370,7 +371,7 @@ func (s *ManagedDatabases) StopCluster(ctx context.Context, provider string) err
 		return err
 	}
 	if err := s.runner.Stop(ctx, directory, engine.service); err != nil {
-		return fmt.Errorf("stop managed databases: %w", sanitizeManagedError(err))
+		return fmt.Errorf("stop managed databases: %w", dbengine.Redact(err))
 	}
 	return nil
 }
@@ -383,7 +384,7 @@ func (s *ManagedDatabases) RestartCluster(ctx context.Context, provider string) 
 		return err
 	}
 	if err := s.runner.Restart(ctx, directory, engine.service); err != nil {
-		return fmt.Errorf("restart managed databases: %w", sanitizeManagedError(err))
+		return fmt.Errorf("restart managed databases: %w", dbengine.Redact(err))
 	}
 	return nil
 }
@@ -566,7 +567,7 @@ func (s *ManagedDatabases) CreateDatabaseWithProgress(ctx context.Context, input
 		return result, application.ErrDatabaseServiceNotRunning
 	}
 	run := engine.run(s.runner, directory)
-	exists, err := engine.driver.userExists(ctx, run, owner)
+	exists, err := engine.driver.UserExists(ctx, run, owner)
 	if err != nil {
 		return result, err
 	}
@@ -579,7 +580,7 @@ func (s *ManagedDatabases) CreateDatabaseWithProgress(ctx context.Context, input
 		if err != nil {
 			return result, fmt.Errorf("generate database user password: %w", err)
 		}
-		if err := engine.driver.createOwner(ctx, run, owner, password); err != nil {
+		if err := engine.driver.CreateOwner(ctx, run, owner, password); err != nil {
 			if !errors.Is(err, application.ErrManagedDatabaseUserAlreadyExists) {
 				return result, err
 			}
@@ -593,20 +594,20 @@ func (s *ManagedDatabases) CreateDatabaseWithProgress(ctx context.Context, input
 		if complete {
 			return
 		}
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), managedCleanupTimeout)
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbengine.CleanupTimeout)
 		defer cancel()
 		if createdDatabase {
-			_ = engine.driver.dropDatabase(cleanupCtx, run, name, []string{owner})
+			_ = engine.driver.DropDatabase(cleanupCtx, run, name, []string{owner})
 		}
 		if password != "" {
-			_ = engine.driver.dropUser(cleanupCtx, run, owner)
+			_ = engine.driver.DropUser(cleanupCtx, run, owner)
 		}
 	}()
-	if err := engine.driver.createDatabase(ctx, run, name, owner); err != nil {
+	if err := engine.driver.CreateDatabase(ctx, run, name, owner); err != nil {
 		return result, err
 	}
 	createdDatabase = true
-	if err := engine.driver.restrictDatabase(ctx, run, name); err != nil {
+	if err := engine.driver.RestrictDatabase(ctx, run, name); err != nil {
 		return result, err
 	}
 	newUsername := ""
@@ -635,7 +636,7 @@ func (s *ManagedDatabases) provisionEngine(ctx context.Context, engine managedEn
 	label := application.ManagedDatabaseProviderName(engine.provider)
 	reportManagedProgress(progress, "files", "Writing the "+label+" Compose project")
 	if err := s.runner.EnsureNetwork(ctx, applicationNetworkName); err != nil {
-		return fmt.Errorf("ensure managed databases network: %w", sanitizeManagedError(err))
+		return fmt.Errorf("ensure managed databases network: %w", dbengine.Redact(err))
 	}
 	coreRoot := filepath.Join(s.projectsRoot, coreDir)
 	directory := filepath.Join(coreRoot, engine.directory)
@@ -676,7 +677,7 @@ func (s *ManagedDatabases) provisionEngine(ctx context.Context, engine managedEn
 	}
 	reportManagedProgress(progress, "start", "Starting "+label+" "+version)
 	if err := s.runner.Up(ctx, directory); err != nil {
-		return fmt.Errorf("start managed databases: %w", sanitizeManagedError(err))
+		return fmt.Errorf("start managed databases: %w", dbengine.Redact(err))
 	}
 	reportManagedProgress(progress, "ready", "Waiting for "+label+" to accept connections")
 	if err := s.waitUntilReady(ctx, engine, directory); err != nil {
@@ -699,25 +700,6 @@ func (s *ManagedDatabases) waitUntilReady(ctx context.Context, engine managedEng
 		}
 	}
 }
-
-// PostgreSQL privileges are additive: revoking a privilege from one role cannot
-// override PUBLIC. Preserve the legacy grants for existing roles, then remove
-// PUBLIC CONNECT/TEMPORARY on every connectable database (including template1).
-// This runs in the same transaction as role creation.
-const restrictManagedDatabasePublicAccess = `DO $redlaunch$
-DECLARE db record; privilege record; existing_role record;
-BEGIN
-  FOR db IN SELECT datname, datacl, datdba FROM pg_database WHERE datallowconn LOOP
-    FOR privilege IN SELECT privilege_type FROM aclexplode(COALESCE(db.datacl, acldefault('d', db.datdba)))
-      WHERE grantee = 0 AND privilege_type IN ('CONNECT', 'TEMPORARY') LOOP
-      FOR existing_role IN SELECT rolname FROM pg_roles WHERE NOT rolsuper LOOP
-        EXECUTE format('GRANT %s ON DATABASE %I TO %I', privilege.privilege_type, db.datname, existing_role.rolname);
-      END LOOP;
-    END LOOP;
-    EXECUTE format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', db.datname);
-  END LOOP;
-END;
-$redlaunch$;`
 
 // DropDatabase removes a logical database.
 func (s *ManagedDatabases) DropDatabase(ctx context.Context, name string) error {
@@ -760,7 +742,7 @@ func (s *ManagedDatabases) DropDatabase(ctx context.Context, name string) error 
 		return err
 	}
 	defer release()
-	if err := engine.driver.dropDatabase(ctx, engine.run(s.runner, directory), name, grantees); err != nil {
+	if err := engine.driver.DropDatabase(ctx, engine.run(s.runner, directory), name, grantees); err != nil {
 		return err
 	}
 	if err := s.repository.DeleteManagedDatabase(ctx, name); err != nil {
@@ -808,7 +790,7 @@ func (s *ManagedDatabases) GetDatabaseConnections(ctx context.Context, name stri
 		}
 		connections = append(connections, application.ManagedDatabaseConnection{
 			Username: username,
-			URI:      engine.driver.connectionURI(engine.container, username, database.Name),
+			URI:      engine.driver.ConnectionURI(engine.container, username, database.Name),
 		})
 	}
 	return connections, nil
@@ -850,17 +832,17 @@ func (s *ManagedDatabases) CreateUser(ctx context.Context, input application.Man
 		return application.ErrDatabaseServiceNotRunning
 	}
 	run := engine.run(s.runner, directory)
-	if err := engine.driver.createUser(ctx, run, validated.Username, validated.Password); err != nil {
+	if err := engine.driver.CreateUser(ctx, run, validated.Username, validated.Password); err != nil {
 		return err
 	}
 	for _, database := range validated.Databases {
-		if err := engine.driver.grant(ctx, run, database, validated.Username); err != nil {
-			_ = engine.driver.dropUser(ctx, run, validated.Username)
+		if err := engine.driver.Grant(ctx, run, database, validated.Username); err != nil {
+			_ = engine.driver.DropUser(ctx, run, validated.Username)
 			return err
 		}
 	}
 	if err := s.repository.CreateManagedDatabaseUser(ctx, validated.Username, engine.provider, validated.Databases); err != nil {
-		_ = engine.driver.dropUser(ctx, run, validated.Username)
+		_ = engine.driver.DropUser(ctx, run, validated.Username)
 		return err
 	}
 	return nil
@@ -922,7 +904,7 @@ func (s *ManagedDatabases) UpdateUserPassword(ctx context.Context, username, pas
 	if err != nil {
 		return err
 	}
-	return engine.driver.setPassword(ctx, engine.run(s.runner, directory), username, password)
+	return engine.driver.SetPassword(ctx, engine.run(s.runner, directory), username, password)
 }
 
 // SetUserPermissions replaces which databases a user may access.
@@ -964,7 +946,7 @@ func (s *ManagedDatabases) SetUserPermissions(ctx context.Context, username stri
 		if _, ok := previous[database]; ok {
 			continue
 		}
-		if err := engine.driver.grant(ctx, run, database, username); err != nil {
+		if err := engine.driver.Grant(ctx, run, database, username); err != nil {
 			return err
 		}
 	}
@@ -972,7 +954,7 @@ func (s *ManagedDatabases) SetUserPermissions(ctx context.Context, username stri
 		if _, ok := wanted[database]; ok {
 			continue
 		}
-		if err := engine.driver.revoke(ctx, run, database, username); err != nil {
+		if err := engine.driver.Revoke(ctx, run, database, username); err != nil {
 			return err
 		}
 	}
@@ -1017,7 +999,7 @@ func (s *ManagedDatabases) DeleteUser(ctx context.Context, username string) erro
 			return application.ErrManagedDatabaseUserOwnsDatabase
 		}
 	}
-	if err := engine.driver.dropUser(ctx, engine.run(s.runner, directory), username); err != nil {
+	if err := engine.driver.DropUser(ctx, engine.run(s.runner, directory), username); err != nil {
 		return err
 	}
 	if err := s.repository.DeleteManagedDatabaseUser(ctx, username); err != nil {
@@ -1146,29 +1128,6 @@ func reportManagedProgress(progress func(stage, message string), stage, message 
 	}
 }
 
-func sanitizeManagedError(err error) error {
-	if err == nil {
-		return nil
-	}
-	return sanitizePostgresError(err)
-}
-
-func isManagedAlreadyExists(err error) bool {
-	if err == nil {
-		return false
-	}
-	lowered := strings.ToLower(err.Error())
-	return strings.Contains(lowered, "already exists")
-}
-
-func isManagedNotExists(err error) bool {
-	if err == nil {
-		return false
-	}
-	lowered := strings.ToLower(err.Error())
-	return strings.Contains(lowered, "does not exist") || strings.Contains(lowered, "not exist")
-}
-
 func (s *ManagedDatabases) acquireDatabaseLease(ctx context.Context, databaseID int64, operation string) (func(), error) {
 	token, err := newBackupLeaseToken()
 	if err != nil {
@@ -1290,7 +1249,7 @@ func (s *ManagedDatabases) DisableDatabaseBackupSchedule(ctx context.Context, da
 
 // RunBackupNow creates a backup immediately.
 func (s *ManagedDatabases) RunBackupNow(ctx context.Context, databaseName string) (application.Backup, error) {
-	ctx, cancel := withBackupOperationDeadline(ctx)
+	ctx, cancel := backupfile.WithDeadline(ctx)
 	defer cancel()
 	item, err := s.findManagedDatabase(ctx, databaseName)
 	if err != nil {
@@ -1309,7 +1268,7 @@ func (s *ManagedDatabases) RunBackupNow(ctx context.Context, databaseName string
 
 // RunScheduledBackup runs one backup for a systemd unit.
 func (s *ManagedDatabases) RunScheduledBackup(ctx context.Context, databaseID int64) (application.Backup, error) {
-	ctx, cancel := withBackupOperationDeadline(ctx)
+	ctx, cancel := backupfile.WithDeadline(ctx)
 	defer cancel()
 	item, err := s.findManagedDatabaseByID(ctx, databaseID)
 	if err != nil {
@@ -1325,7 +1284,7 @@ func (s *ManagedDatabases) RunScheduledBackup(ctx context.Context, databaseID in
 
 // RestoreBackup restores a recorded backup file into its database.
 func (s *ManagedDatabases) RestoreBackup(ctx context.Context, databaseName, fileName string) error {
-	ctx, cancel := withBackupOperationDeadline(ctx)
+	ctx, cancel := backupfile.WithDeadline(ctx)
 	defer cancel()
 	item, err := s.findManagedDatabase(ctx, databaseName)
 	if err != nil {
@@ -1359,7 +1318,7 @@ func (s *ManagedDatabases) RestoreBackup(ctx context.Context, databaseName, file
 	if _, err := inspectBackupDirectory(s.backupRoot, "managed-databases", item.Name); err != nil {
 		return fmt.Errorf("inspect managed backup location: %w", err)
 	}
-	path, err := safeBackupPath(location, selected.FileName)
+	path, err := backupfile.Path(location, selected.FileName)
 	if err != nil {
 		return err
 	}
@@ -1370,7 +1329,7 @@ func (s *ManagedDatabases) RestoreBackup(ctx context.Context, databaseName, file
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return errors.New("backup file must be a regular file")
 	}
-	if err := validatePlainSQLDump(path); err != nil {
+	if err := backupfile.ValidatePlainSQL(path); err != nil {
 		return err
 	}
 	engine := managedEngines[item.Provider]
@@ -1380,7 +1339,7 @@ func (s *ManagedDatabases) RestoreBackup(ctx context.Context, databaseName, file
 	}
 	// Restore targets the logical database by restoring into the shared
 	// container; the dump itself selects the database contents.
-	if err := engine.driver.restore(ctx, s.runner, directory, engine.service, item.Name, path); err != nil {
+	if err := engine.restore(ctx, s.runner, directory, item.Name, path); err != nil {
 		return fmt.Errorf("restore managed backup: %w", err)
 	}
 	return nil
@@ -1388,7 +1347,7 @@ func (s *ManagedDatabases) RestoreBackup(ctx context.Context, databaseName, file
 
 // DeleteBackup removes a recorded backup file and its record.
 func (s *ManagedDatabases) DeleteBackup(ctx context.Context, databaseName, fileName string) error {
-	ctx, cancel := withBackupOperationDeadline(ctx)
+	ctx, cancel := backupfile.WithDeadline(ctx)
 	defer cancel()
 	item, err := s.findManagedDatabase(ctx, databaseName)
 	if err != nil {
@@ -1425,7 +1384,7 @@ func (s *ManagedDatabases) DeleteBackup(ctx context.Context, databaseName, fileN
 	if err != nil {
 		return fmt.Errorf("inspect managed backup location: %w", err)
 	}
-	path, err := safeBackupPath(directory, fileName)
+	path, err := backupfile.Path(directory, fileName)
 	if err != nil {
 		return err
 	}
@@ -1481,7 +1440,7 @@ func (s *ManagedDatabases) OpenBackup(ctx context.Context, databaseName, fileNam
 	if err != nil {
 		return nil, application.Backup{}, fmt.Errorf("inspect managed backup location: %w", err)
 	}
-	path, err := safeBackupPath(directory, selected.FileName)
+	path, err := backupfile.Path(directory, selected.FileName)
 	if err != nil {
 		return nil, application.Backup{}, err
 	}
@@ -1548,7 +1507,7 @@ func (s *ManagedDatabases) runBackup(ctx context.Context, item application.Manag
 		return application.Backup{}, fmt.Errorf("prepare managed backup location: %w", err)
 	}
 	now := s.clock().UTC()
-	if err := recoverAbandonedTemporaryBackups(location, now); err != nil {
+	if err := backupfile.RemoveAbandoned(location, now); err != nil {
 		return application.Backup{}, fmt.Errorf("recover temporary managed backup files: %w", err)
 	}
 	temporary, err := os.CreateTemp(location, ".redlaunch-backup-*.sql")
@@ -1572,7 +1531,7 @@ func (s *ManagedDatabases) runBackup(ctx context.Context, item application.Manag
 		s.recordBackupFailure(ctx, schedule, location, now)
 		return application.Backup{}, fmt.Errorf("resolve managed databases directory for backup: %w", err)
 	}
-	if err := engine.driver.backup(ctx, s.runner, directory, engine.service, item.Name, temporaryPath); err != nil {
+	if err := engine.backup(ctx, s.runner, directory, item.Name, temporaryPath); err != nil {
 		s.recordBackupFailure(ctx, schedule, location, now)
 		return application.Backup{}, fmt.Errorf("create managed backup: %w", err)
 	}
@@ -1589,11 +1548,11 @@ func (s *ManagedDatabases) runBackup(ctx context.Context, item application.Manag
 		s.recordBackupFailure(ctx, schedule, location, now)
 		return application.Backup{}, fmt.Errorf("protect completed managed backup: %w", err)
 	}
-	if err := syncRegularFile(temporaryPath); err != nil {
+	if err := backupfile.Sync(temporaryPath); err != nil {
 		s.recordBackupFailure(ctx, schedule, location, now)
 		return application.Backup{}, fmt.Errorf("sync completed managed backup: %w", err)
 	}
-	fileName, path, err := commitBackupFile(temporaryPath, location, now)
+	fileName, path, err := backupfile.Commit(temporaryPath, location, now)
 	if err != nil {
 		s.recordBackupFailure(ctx, schedule, location, now)
 		return application.Backup{}, fmt.Errorf("save completed managed backup: %w", err)
@@ -1644,7 +1603,7 @@ func (s *ManagedDatabases) applyRetention(ctx context.Context, databaseID int64,
 		if err != nil {
 			continue
 		}
-		path, err := safeBackupPath(location, fileName)
+		path, err := backupfile.Path(location, fileName)
 		if err != nil {
 			continue
 		}
@@ -1767,7 +1726,7 @@ func (s *ManagedDatabases) renderManagedUnits(databaseID int64, schedule applica
 	serviceArgs = append(serviceArgs, "--projects-root", s.projectsRoot, "--backup-root", s.backupRoot)
 	execStart := make([]string, 0, len(serviceArgs))
 	for _, arg := range serviceArgs {
-		execStart = append(execStart, quoteSystemdArgument(arg))
+		execStart = append(execStart, backupfile.QuoteUnitArgument(arg))
 	}
 	serviceContents := "[Unit]\n" +
 		"Description=Redlaunch managed database backup service\n" +
@@ -1781,7 +1740,7 @@ func (s *ManagedDatabases) renderManagedUnits(databaseID int64, schedule applica
 	timerContents := "[Unit]\n" +
 		"Description=Redlaunch managed database backup timer\n\n" +
 		"[Timer]\n" +
-		"OnCalendar=" + backupCalendarExpression(schedule) + "\n" +
+		"OnCalendar=" + backupfile.Calendar(schedule) + "\n" +
 		"Persistent=true\n" +
 		"Unit=" + serviceUnitName + "\n\n" +
 		"[Install]\n" +
