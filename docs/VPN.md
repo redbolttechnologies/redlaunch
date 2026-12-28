@@ -355,7 +355,7 @@ HTTP:
 - new `internal/handler/templates/vpn.html`
 - `internal/handler/templates/setup.html`
 - `internal/handler/templates/layout.html`
-- `internal/handler/static/app.css`
+- `internal/webassets/static/app.css`
 - optional `internal/handler/static/vpn.js`
 
 Wiring and samples:

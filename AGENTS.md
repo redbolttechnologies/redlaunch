@@ -19,6 +19,30 @@ Primary goals:
 
 Do not introduce unnecessary frameworks, abstractions, services, or dependencies.
 
+### Two applications
+
+This repository contains two applications released under the same version tag:
+
+* **Redlaunch** (`cmd/redlaunch`) manages Docker Compose applications.
+* **Redlaunch Native** (`cmd/redlaunch-native`, in development) manages a server
+  without Docker. `docs/redlaunch-native-spec.md` defines its behavior.
+
+Unless a section says otherwise, these rules apply to both. The sections
+"Docker and Compose" and "Docker resource layout and management labels", and the
+Compose-specific rules under "Environment files", apply to Redlaunch only.
+
+For Redlaunch Native:
+
+* Do not call Docker or import `internal/compose`.
+* Run system commands (`apt-get`, `systemctl`, database clients) behind dedicated
+  services with explicit arguments. Never use a shell for user-controlled values.
+* Never run managed applications as root.
+* Create `vars.env` and `secrets.env` for every managed application, outside its
+  upload directory, and load both through systemd's `EnvironmentFile`.
+
+Shared packages must not depend on either application's runtime. Changes to them
+must not alter the behavior of the other application.
+
 ## Architecture
 
 Keep the architecture layered:

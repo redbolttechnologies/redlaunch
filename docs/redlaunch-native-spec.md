@@ -1,6 +1,6 @@
 # Spec: Redlaunch Native
 
-**Status:** Accepted. Phase 0 is complete; no application code exists yet.
+**Status:** Accepted. Phases 0 and 1 are complete. The Redlaunch Native application itself does not exist yet.
 
 Redlaunch Native is a small control panel for a single Linux VPS that does not
 use Docker. It installs Caddy, databases, and language runtimes directly on the
@@ -284,7 +284,7 @@ that file strictly and must keep updating.
 | Phase | Result |
 | --- | --- |
 | 0. LXC check | Complete. Findings are included in this spec |
-| 1. Extraction | Shared code is separated and Redlaunch behaves exactly as before |
+| 1. Extraction | Complete. Caddyfile rendering, HTTP security checks, and shared assets are separate packages, and metrics can read cgroup counters |
 | 2. Panel shell | Installer, sign-in, Caddy, dashboard, and self-update |
 | 3. Runtimes | Install, track, update, roll back, and remove |
 | 4. Applications | Services, static sites, domains, logs, SSH keys, and API tokens |

@@ -299,7 +299,7 @@ Modified:
 * `internal/handler/dashboard.go` (console availability/target data)
 * `internal/handler/templates/dashboard.html`
 * `internal/handler/templates/layout.html` (conditional xterm assets)
-* `internal/handler/static/app.css`
+* `internal/webassets/static/app.css`
 * `internal/service/ssh_keys.go` (`EnsureAuthorizedKey`)
 * `docker-compose.yml`
 * `.env.example`
