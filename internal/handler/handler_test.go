@@ -4042,9 +4042,7 @@ func TestServiceActionFailureRendersErrorToastOnApplicationPage(t *testing.T) {
 	jobID := serviceActionJobIDFromLocation(t, location)
 	waitForServiceAction(t, web, applications, "start", 7, "db")
 
-	statusRequest := httptest.NewRequest(http.MethodGet, "/applications/7/services/db/action/status?id="+url.QueryEscape(jobID), nil)
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, statusRequest)
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/applications/7/services/db/action/status?id="+url.QueryEscape(jobID))
 	if statusRecorder.Code != http.StatusOK {
 		t.Fatalf("GET action status = %d, want %d", statusRecorder.Code, http.StatusOK)
 	}
@@ -4101,9 +4099,7 @@ func TestServiceActionFailureRendersErrorToastOnServiceDetailsPage(t *testing.T)
 	jobID := serviceActionJobIDFromLocation(t, location)
 	waitForServiceAction(t, web, applications, "start", 7, "db")
 
-	statusRequest := httptest.NewRequest(http.MethodGet, "/applications/7/services/db/action/status?id="+url.QueryEscape(jobID), nil)
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, statusRequest)
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/applications/7/services/db/action/status?id="+url.QueryEscape(jobID))
 	if statusRecorder.Code != http.StatusOK {
 		t.Fatalf("GET action status = %d, want %d", statusRecorder.Code, http.StatusOK)
 	}
@@ -4147,9 +4143,7 @@ func TestRunServiceOnceFailureRendersErrorToast(t *testing.T) {
 	jobID := serviceActionJobIDFromLocation(t, location)
 	waitForServiceAction(t, web, applications, "run", 7, "migrate")
 
-	statusRequest := httptest.NewRequest(http.MethodGet, "/applications/7/services/migrate/action/status?id="+url.QueryEscape(jobID), nil)
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, statusRequest)
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/applications/7/services/migrate/action/status?id="+url.QueryEscape(jobID))
 	if statusRecorder.Code != http.StatusOK {
 		t.Fatalf("GET run status = %d, want %d", statusRecorder.Code, http.StatusOK)
 	}
@@ -4697,8 +4691,7 @@ func TestCreatePostgreSQLServiceRequiresCSRFAndRedirects(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("PostgreSQL service job did not finish")
 	}
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, httptest.NewRequest(http.MethodGet, "/applications/7/services/postgresql/status?id="+url.QueryEscape(location.Query().Get("postgres_job")), nil))
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/applications/7/services/postgresql/status?id="+url.QueryEscape(location.Query().Get("postgres_job")))
 	if statusRecorder.Code != http.StatusOK || !strings.Contains(statusRecorder.Body.String(), "PostgreSQL database ready") {
 		t.Fatalf("completed PostgreSQL service status = (%d, %s), want completed progress dialog", statusRecorder.Code, statusRecorder.Body.String())
 	}
@@ -4853,8 +4846,7 @@ func TestCreatePostgreSQLServiceRendersStartupContextAndRedactsSecrets(t *testin
 	case <-time.After(time.Second):
 		t.Fatal("failed PostgreSQL service job did not finish")
 	}
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, httptest.NewRequest(http.MethodGet, "/applications/7/services/postgresql/status?id="+url.QueryEscape(jobID), nil))
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/applications/7/services/postgresql/status?id="+url.QueryEscape(jobID))
 	if statusRecorder.Code != http.StatusOK {
 		t.Fatalf("GET failed PostgreSQL service status = %d, want %d", statusRecorder.Code, http.StatusOK)
 	}
@@ -4974,8 +4966,7 @@ func TestCreateRedisServiceRequiresCSRFAndRedirects(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Redis service job did not finish")
 	}
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, httptest.NewRequest(http.MethodGet, "/applications/7/services/redis/status?id="+url.QueryEscape(location.Query().Get("redis_job")), nil))
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/applications/7/services/redis/status?id="+url.QueryEscape(location.Query().Get("redis_job")))
 	if statusRecorder.Code != http.StatusOK || !strings.Contains(statusRecorder.Body.String(), "Redis service ready") {
 		t.Fatalf("completed Redis service status = (%d, %s), want completed progress dialog", statusRecorder.Code, statusRecorder.Body.String())
 	}
@@ -6099,8 +6090,7 @@ func TestSetupStatusReportsFailureStageAndDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, httptest.NewRequest(http.MethodGet, "/setup/status?id="+location.Query().Get("setup_job"), nil))
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/setup/status?id="+location.Query().Get("setup_job"))
 
 	if statusRecorder.Code != http.StatusOK {
 		t.Fatalf("GET /setup/status status = %d, want %d", statusRecorder.Code, http.StatusOK)

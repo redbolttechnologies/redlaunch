@@ -363,8 +363,7 @@ func TestDeployApplicationVersionRunsTrackedJobWithOutcomes(t *testing.T) {
 	}
 	waitForVersionDeploy(t, versions, "build-1", versions.bulkDeployed)
 
-	status := httptest.NewRecorder()
-	handler.ServeHTTP(status, httptest.NewRequest(http.MethodGet, "/applications/7/versions/deploy/status?id="+url.QueryEscape(jobID), nil))
+	status := finishedJobStatus(t, handler, "/applications/7/versions/deploy/status?id="+url.QueryEscape(jobID))
 	if status.Code != http.StatusOK {
 		t.Fatalf("job status GET status = %d, want 200", status.Code)
 	}
