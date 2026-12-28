@@ -4304,10 +4304,24 @@ func TestDeleteServiceRequiresCSRFAndExactConfirmation(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("service deletion job did not finish")
 	}
-	statusRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(statusRecorder, httptest.NewRequest(http.MethodGet, "/applications/7/services/db/delete/status?id="+url.QueryEscape(jobID), nil))
+	statusRecorder := finishedJobStatus(t, handler, "/applications/7/services/db/delete/status?id="+url.QueryEscape(jobID))
 	if statusRecorder.Code != http.StatusOK || !strings.Contains(statusRecorder.Body.String(), "Service deleted") {
 		t.Fatalf("completed service deletion status = (%d, %s), want completed progress dialog", statusRecorder.Code, statusRecorder.Body.String())
+	}
+}
+
+// finishedJobStatus reads a job's progress once it stopped running. A fake
+// signals that it returned before the job records the result.
+func finishedJobStatus(t *testing.T, handler http.Handler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if !strings.Contains(recorder.Body.String(), `data-state="running"`) || time.Now().After(deadline) {
+			return recorder
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -4341,8 +4355,7 @@ func TestDeleteServiceShowsFailedProgressStage(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("failed service deletion job did not finish")
 	}
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, httptest.NewRequest(http.MethodGet, "/applications/7/services/db/delete/status?id="+url.QueryEscape(location.Query().Get("service_delete_job")), nil))
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/applications/7/services/db/delete/status?id="+url.QueryEscape(location.Query().Get("service_delete_job")))
 	if statusRecorder.Code != http.StatusOK {
 		t.Fatalf("GET failed service deletion status = %d, want %d", statusRecorder.Code, http.StatusOK)
 	}
@@ -4449,8 +4462,7 @@ func TestDeleteApplicationRequiresCSRFAndExactConfirmation(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("application deletion job did not finish")
 	}
-	statusRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(statusRecorder, httptest.NewRequest(http.MethodGet, "/applications/7/delete/status?id="+url.QueryEscape(jobID), nil))
+	statusRecorder := finishedJobStatus(t, handler, "/applications/7/delete/status?id="+url.QueryEscape(jobID))
 	if statusRecorder.Code != http.StatusOK || !strings.Contains(statusRecorder.Body.String(), "Application deleted") {
 		t.Fatalf("completed application deletion status = (%d, %s), want completed progress dialog", statusRecorder.Code, statusRecorder.Body.String())
 	}
@@ -4552,8 +4564,7 @@ func TestDeleteApplicationShowsFailedProgressStage(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("failed application deletion job did not finish")
 	}
-	statusRecorder := httptest.NewRecorder()
-	web.Routes().ServeHTTP(statusRecorder, httptest.NewRequest(http.MethodGet, "/applications/7/delete/status?id="+url.QueryEscape(location.Query().Get("application_delete_job")), nil))
+	statusRecorder := finishedJobStatus(t, web.Routes(), "/applications/7/delete/status?id="+url.QueryEscape(location.Query().Get("application_delete_job")))
 	if statusRecorder.Code != http.StatusOK {
 		t.Fatalf("GET failed application deletion status = %d, want %d", statusRecorder.Code, http.StatusOK)
 	}
