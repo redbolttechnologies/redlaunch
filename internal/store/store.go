@@ -15,6 +15,7 @@ import (
 
 	"modernc.org/sqlite"
 	"redlaunch/internal/application"
+	"redlaunch/internal/oauth/oauthstore"
 )
 
 // ErrNotFound is kept as a store-level alias for callers that already use the
@@ -24,6 +25,7 @@ var ErrNotFound = application.ErrNotFound
 
 // Store is the SQLite-backed application repository.
 type Store struct {
+	*oauthstore.Store
 	db *sql.DB
 }
 
@@ -70,7 +72,7 @@ func Open(ctx context.Context, databasePath string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 
-	store := &Store{db: db}
+	store := &Store{Store: oauthstore.New(db, insertAPIToken), db: db}
 	if err := db.PingContext(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("ping sqlite: %w", err)

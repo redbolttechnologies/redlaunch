@@ -4,8 +4,9 @@ package handler
 import (
 	"bytes"
 	"net/http"
-	"strings"
 
+	"redlaunch/internal/application"
+	"redlaunch/internal/oauth"
 	"redlaunch/internal/websession"
 )
 
@@ -24,15 +25,15 @@ func (h *Handler) newSessionManager() (*websession.Manager, error) {
 		// callers, and browsers cannot set the Authorization header from
 		// cross-site contexts, so neither exemption weakens session routes.
 		ExemptAuthentication: func(r *http.Request) bool {
-			return isAPITokenPath(r) || isOAuthMachinePath(r.URL.Path)
+			return isAPITokenPath(r) || oauth.IsMachinePath(application.ParseOAuthResource, r.URL.Path)
 		},
 		ExemptCSRF: func(r *http.Request) bool {
-			return isAPITokenPath(r) || isOAuthMachinePath(r.URL.Path)
+			return isAPITokenPath(r) || oauth.IsMachinePath(application.ParseOAuthResource, r.URL.Path)
 		},
 		// MCP validates Origin against its advertised OAuth resource origin on
 		// every method, including loopback tunnels with secure browser cookies.
 		ExemptOrigin: func(r *http.Request) bool {
-			return isMCPMachinePath(r.URL.Path) && !strings.HasPrefix(r.URL.Path, protectedResourcePrefix)
+			return oauth.IsMCPPath(application.ParseOAuthResource, r.URL.Path)
 		},
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/oauth/oauthstore"
 )
 
 // ListAPITokens returns operator-managed API tokens in creation order. Token
@@ -111,13 +112,8 @@ func (s *Store) CreateAPIToken(ctx context.Context, item application.APIToken, t
 	return insertAPIToken(ctx, s.db, item, tokenHash)
 }
 
-// sqlExecer is satisfied by both *sql.DB and *sql.Tx, so token inserts can
-// join a larger transaction such as an OAuth grant rotation.
-type sqlExecer interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
-func insertAPIToken(ctx context.Context, execer sqlExecer, item application.APIToken, tokenHash []byte) (application.APIToken, error) {
+// insertAPIToken can join a larger transaction such as an OAuth grant rotation.
+func insertAPIToken(ctx context.Context, execer oauthstore.Execer, item application.APIToken, tokenHash []byte) (application.APIToken, error) {
 	if len(tokenHash) == 0 {
 		return application.APIToken{}, application.ErrAPITokenHashMissing
 	}

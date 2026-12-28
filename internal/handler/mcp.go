@@ -1,23 +1,27 @@
 package handler
 
 import (
-	"errors"
+	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
-	"strings"
 
 	"redlaunch/internal/application"
 	"redlaunch/internal/mcp"
+	"redlaunch/internal/oauth"
 )
 
-const protectedResourcePrefix = "/.well-known/oauth-protected-resource"
+// oauthService is the authorization server and the list of its connections.
+type oauthService interface {
+	oauth.Server
+	ListConnections(context.Context) ([]application.OAuthConnection, error)
+	RevokeConnection(context.Context, int64) error
+}
 
-func isMCPMachinePath(path string) bool {
-	path = strings.TrimPrefix(path, protectedResourcePrefix)
-	const origin = "https://redlaunch.internal"
-	_, err := application.ParseOAuthResource(origin, origin+path)
-	return err == nil
+// oauthAuthorizationEnabled gates the browser authorization pages. They must
+// never run without a signed-in owner, so they require authentication.
+func (h *Handler) oauthAuthorizationEnabled() bool {
+	return h.oauth != nil && h.sessions.Enabled()
 }
 
 func (h *Handler) registerMachineAPIRoutes(mux *http.ServeMux) {
@@ -27,104 +31,34 @@ func (h *Handler) registerMachineAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/applications/{id}/services/{service}/run/status", h.apiRunJobStatus)
 }
 
-func (h *Handler) mcpResource(r *http.Request, path string) (application.OAuthResource, string, error) {
-	origin, err := h.oauthOrigin(r)
-	if err != nil {
-		return application.OAuthResource{}, "", err
-	}
-	resource, err := application.ParseOAuthResource(origin, origin+path)
-	return resource, origin, err
-}
-
-func (h *Handler) mcpProtectedResource(w http.ResponseWriter, r *http.Request) {
-	if h.oauth == nil {
-		http.NotFound(w, r)
-		return
-	}
-	path := strings.TrimPrefix(r.URL.Path, protectedResourcePrefix)
-	resource, origin, err := h.mcpResource(r, path)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	writeAPIJSON(w, http.StatusOK, map[string]any{
-		"resource":                 resource.URI,
-		"authorization_servers":    []string{origin},
-		"scopes_supported":         []string{resource.Scope},
-		"bearer_methods_supported": []string{"header"},
-		"resource_name":            "Redlaunch MCP",
-	})
-}
-
-func mcpChallenge(w http.ResponseWriter, resource application.OAuthResource, origin, code string) {
-	path := strings.TrimPrefix(resource.URI, origin)
-	value := "Bearer resource_metadata=" + strconv.Quote(origin+protectedResourcePrefix+path) +
-		", scope=" + strconv.Quote(resource.Scope)
-	if code != "" {
-		value += ", error=" + strconv.Quote(code)
-	}
-	w.Header().Set("WWW-Authenticate", value)
-}
-
-// mcpHTTP authenticates the protected resource before constructing a request-
-// scoped MCP server. Cookies do not authenticate this endpoint.
-func (h *Handler) mcpHTTP(w http.ResponseWriter, r *http.Request) {
+// registerMCPRoutes mounts the authorization server and the MCP endpoints.
+func (h *Handler) registerMCPRoutes(mux *http.ServeMux) {
 	if h.oauth == nil || h.apiTokens == nil {
-		http.NotFound(w, r)
 		return
 	}
-	resource, origin, err := h.mcpResource(r, r.URL.Path)
-	if err != nil {
-		http.NotFound(w, r)
-		return
+	endpoints := oauth.Endpoints{
+		Product:  "Redlaunch",
+		Server:   h.oauth,
+		Tokens:   h.apiTokens,
+		Sessions: h.sessions,
+		Parse:    application.ParseOAuthResource,
+		Scopes:   []string{application.APITokenScopeManage, application.APITokenScopeRun},
+		Access:   oauthResourceLabel,
+		Render:   h.renderOAuthPage,
+		Logger:   h.logger,
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	// Validate Origin on every method, including GET/DELETE (the general
-	// browser middleware only checks unsafe methods).
-	if candidate := r.Header.Get("Origin"); candidate != "" && candidate != origin {
-		http.Error(w, "The request origin is not allowed.", http.StatusForbidden)
-		return
+	if h.redlaunchDomains != nil {
+		endpoints.Domains = h.redlaunchDomains.ListRedlaunchDomains
 	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		http.Error(w, "Only POST is supported.", http.StatusMethodNotAllowed)
-		return
-	}
-	plaintext, ok := bearerToken(r)
+	endpoints.Register(mux)
+	serve := func(w http.ResponseWriter, r *http.Request) { h.mcpHTTP(endpoints, w, r) }
+	mux.HandleFunc("/mcp/manage", serve)
+	mux.HandleFunc("/mcp/apps/{id}", serve)
+}
+
+func (h *Handler) mcpHTTP(endpoints oauth.Endpoints, w http.ResponseWriter, r *http.Request) {
+	plaintext, resource, ok := endpoints.Authenticate(w, r)
 	if !ok {
-		mcpChallenge(w, resource, origin, "")
-		writeAPIError(w, http.StatusUnauthorized, "OAuth Bearer authentication is required.")
-		return
-	}
-	token, err := h.apiTokens.Authenticate(r.Context(), plaintext)
-	if err != nil {
-		if errors.Is(err, application.ErrAPITokenInvalid) || errors.Is(err, application.ErrAPITokenExpired) {
-			mcpChallenge(w, resource, origin, "invalid_token")
-			writeAPIError(w, http.StatusUnauthorized, "The OAuth access token is invalid or expired. Refresh it or sign in again.")
-		} else {
-			h.logger.Error("authenticate MCP token", "error", err)
-			writeAPIError(w, http.StatusInternalServerError, "The MCP credential could not be checked.")
-		}
-		return
-	}
-	if err := h.oauth.ValidateAccessTokenResource(r.Context(), plaintext, resource.URI); err != nil {
-		var protocolError *application.OAuthError
-		if !errors.As(err, &protocolError) {
-			h.logger.Error("authorize MCP resource", "error", err)
-			writeAPIError(w, http.StatusInternalServerError, "The MCP credential could not be checked.")
-			return
-		}
-		status, code := http.StatusForbidden, "insufficient_scope"
-		if protocolError.Code == application.OAuthErrorInvalidGrant {
-			status, code = http.StatusUnauthorized, "invalid_token"
-		}
-		mcpChallenge(w, resource, origin, code)
-		writeAPIError(w, status, "This credential is not authorized for this MCP resource.")
-		return
-	}
-	if token.Scope != resource.Scope || token.ApplicationID != resource.ApplicationID {
-		mcpChallenge(w, resource, origin, "insufficient_scope")
-		writeAPIError(w, http.StatusForbidden, "This credential does not have the required scope.")
 		return
 	}
 	mux := http.NewServeMux()
@@ -135,6 +69,26 @@ func (h *Handler) mcpHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server.ServeHTTP(w, r)
+}
+
+func oauthResourceLabel(authorization application.OAuthAuthorization) string {
+	if authorization.Resource.Scope == application.APITokenScopeManage {
+		return "Manage this server: applications, services, environment variables, domains, and databases."
+	}
+	return "Run services in " + authorization.ApplicationName + " and check their progress."
+}
+
+func (h *Handler) renderOAuthPage(w http.ResponseWriter, status int, name string, data any) {
+	var body bytes.Buffer
+	if err := h.templates.ExecuteTemplate(&body, name, data); err != nil {
+		h.logger.Error("render OAuth template", "template", name, "error", err)
+		http.Error(w, "The page could not be rendered.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(body.Bytes())
 }
 
 // machineAPITransport dispatches only to the fixed machine-API mux. It does

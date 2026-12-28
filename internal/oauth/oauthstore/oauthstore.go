@@ -1,4 +1,6 @@
-package store
+// Package oauthstore persists OAuth clients and grants in SQLite. Each
+// application creates the tables with its own migrations.
+package oauthstore
 
 import (
 	"context"
@@ -24,6 +26,23 @@ func nullableApplicationID(id int64) any {
 		return nil
 	}
 	return id
+}
+
+// Execer is a database or a transaction.
+type Execer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// Store accesses the OAuth tables of an application's database.
+type Store struct {
+	db *sql.DB
+	// insertToken saves an access token in the application's table of API tokens.
+	insertToken func(context.Context, Execer, application.APIToken, []byte) (application.APIToken, error)
+}
+
+// New uses an open database whose tables already exist.
+func New(db *sql.DB, insertToken func(context.Context, Execer, application.APIToken, []byte) (application.APIToken, error)) *Store {
+	return &Store{db: db, insertToken: insertToken}
 }
 
 // CreateOAuthClient persists one dynamically registered client.
@@ -138,7 +157,7 @@ func (s *Store) CreateOAuthGrant(ctx context.Context, issue application.OAuthGra
 	}
 	defer tx.Rollback()
 
-	access, err := insertAPIToken(ctx, tx, issue.Access, issue.AccessHash)
+	access, err := s.insertToken(ctx, tx, issue.Access, issue.AccessHash)
 	if err != nil {
 		return application.OAuthGrant{}, application.APIToken{}, err
 	}
@@ -232,7 +251,7 @@ func (s *Store) RotateOAuthGrant(ctx context.Context, rotation application.OAuth
 		}
 		rotation.Access.LastUsedAt = &at
 	}
-	access, err := insertAPIToken(ctx, tx, rotation.Access, rotation.AccessHash)
+	access, err := s.insertToken(ctx, tx, rotation.Access, rotation.AccessHash)
 	if err != nil {
 		return application.APIToken{}, err
 	}

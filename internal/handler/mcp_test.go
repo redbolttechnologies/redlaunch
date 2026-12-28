@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/oauth"
 )
 
 func remoteOAuthToken(t *testing.T, f oauthHandlerFixture, resource string) string {
@@ -47,7 +48,7 @@ func mcpRequest(f oauthHandlerFixture, path, token, body, origin string) *httpte
 func TestMCPDiscoveryAndAuthenticationChallenges(t *testing.T) {
 	f := newOAuthHandlerFixture(t)
 	for _, path := range []string{"/mcp/manage", "/mcp/apps/1"} {
-		metadata := oauthHandlerRequest(f.web, "GET", oauthHandlerOrigin+protectedResourcePrefix+path, nil, "")
+		metadata := oauthHandlerRequest(f.web, "GET", oauthHandlerOrigin+oauth.ProtectedResourcePrefix+path, nil, "")
 		if metadata.Code != 200 {
 			t.Fatalf("metadata = %d %s", metadata.Code, metadata.Body.String())
 		}
@@ -55,7 +56,7 @@ func TestMCPDiscoveryAndAuthenticationChallenges(t *testing.T) {
 			t.Fatal("incorrect resource identifier")
 		}
 		w := mcpRequest(f, path, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "")
-		if w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), oauthHandlerOrigin+protectedResourcePrefix+path) {
+		if w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), oauthHandlerOrigin+oauth.ProtectedResourcePrefix+path) {
 			t.Fatalf("unauthenticated = %d %s", w.Code, w.Header().Get("WWW-Authenticate"))
 		}
 	}
@@ -153,11 +154,11 @@ func TestMCPRejectsStaticAndExpiredTokens(t *testing.T) {
 func TestMCPDiscoveryPublicDomainAndSecureCookieTunnel(t *testing.T) {
 	f := newOAuthHandlerFixture(t)
 	f.web.redlaunchDomains = &fakeApplicationService{redlaunchDomains: []application.RedlaunchDomain{{Name: "admin.example.com"}}}
-	w := oauthHandlerRequest(f.web, "GET", "https://admin.example.com"+protectedResourcePrefix+"/mcp/manage", nil, "")
+	w := oauthHandlerRequest(f.web, "GET", "https://admin.example.com"+oauth.ProtectedResourcePrefix+"/mcp/manage", nil, "")
 	if w.Code != 200 || decodeOAuthJSON(t, w.Body.String())["resource"] != "https://admin.example.com/mcp/manage" {
 		t.Fatalf("public discovery = %d %s", w.Code, w.Body.String())
 	}
-	w = oauthHandlerRequest(f.web, "GET", "https://attacker.example"+protectedResourcePrefix+"/mcp/manage", nil, "")
+	w = oauthHandlerRequest(f.web, "GET", "https://attacker.example"+oauth.ProtectedResourcePrefix+"/mcp/manage", nil, "")
 	if w.Code != 404 {
 		t.Fatal("unconfigured HTTPS Host accepted")
 	}

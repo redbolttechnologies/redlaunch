@@ -151,7 +151,9 @@ func (s *Service) Authenticate(ctx context.Context, plaintext string) (applicati
 	if item.Expired(time.Now().UTC()) {
 		return application.APIToken{}, application.ErrAPITokenExpired
 	}
-	if item.Scope != application.APITokenScopeRun && item.Scope != application.APITokenScopeManage {
+	switch item.Scope {
+	case application.APITokenScopeRun, application.APITokenScopeManage, application.APITokenScopeRead:
+	default:
 		return application.APIToken{}, application.ErrAPITokenScopeInvalid
 	}
 	now := time.Now().UTC()

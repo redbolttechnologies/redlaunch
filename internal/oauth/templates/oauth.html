@@ -4,15 +4,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Approve an MCP connection to Redlaunch">
-  <title>Redlaunch · Approve connection</title>
+  <meta name="description" content="Approve an MCP connection to {{.Product}}">
+  <title>{{.Product}} · Approve connection</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="login-body">
   <main class="login-page" aria-labelledby="oauth-title">
     <section class="login-card">
-      <div class="login-brand" aria-label="Redlaunch">
+      <div class="login-brand" aria-label="{{.Product}}">
         {{template "brand" .}}
       </div>
       <div class="login-heading">
@@ -36,7 +36,7 @@
           <button class="button button-primary" type="submit" name="decision" value="approve">Approve</button>
         </div>
       </form>
-      <p class="login-footnote">Approve only connections you started yourself. An approved connection can change this server within the access shown above.</p>
+      <p class="login-footnote">Approve only connections you started yourself. {{if .ReadOnly}}Everything it reads is sent to the assistant's provider.{{else}}An approved connection can change this server within the access shown above.{{end}}</p>
     </section>
   </main>
 </body>
@@ -49,15 +49,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Redlaunch MCP connection">
-  <title>Redlaunch · Connection not approved</title>
+  <meta name="description" content="{{.Product}} MCP connection">
+  <title>{{.Product}} · Connection not approved</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="login-body">
   <main class="login-page" aria-labelledby="oauth-title">
     <section class="login-card">
-      <div class="login-brand" aria-label="Redlaunch">
+      <div class="login-brand" aria-label="{{.Product}}">
         {{template "brand" .}}
       </div>
       <div class="login-heading">

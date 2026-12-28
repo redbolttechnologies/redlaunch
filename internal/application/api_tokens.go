@@ -29,6 +29,9 @@ const (
 	APITokenScopeRun = "run"
 	// APITokenScopeManage authorizes server-wide management, issued explicitly.
 	APITokenScopeManage = "manage"
+	// APITokenScopeRead authorizes reading over MCP only. It is never issued to
+	// an operator directly.
+	APITokenScopeRead = "read"
 )
 
 var (

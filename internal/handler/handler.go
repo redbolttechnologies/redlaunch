@@ -26,6 +26,7 @@ import (
 	redlaunchauth "redlaunch/internal/auth"
 	"redlaunch/internal/databaseui"
 	systemmetrics "redlaunch/internal/metrics"
+	"redlaunch/internal/oauth"
 	"redlaunch/internal/proxyform"
 	"redlaunch/internal/service"
 	"redlaunch/internal/version"
@@ -404,6 +405,9 @@ func New(logger *slog.Logger, dependencies ...any) (*Handler, error) {
 	}).ParseFS(embeddedFiles, "templates/*.html")
 	if err == nil {
 		_, err = templates.ParseFS(databaseui.Templates, "templates/*.html")
+	}
+	if err == nil {
+		_, err = templates.ParseFS(oauth.Templates, "templates/*.html")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
@@ -938,16 +942,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /applications", h.createApplication)
 	mux.HandleFunc("GET /healthz", h.health)
 	h.registerMachineAPIRoutes(mux)
-	mux.HandleFunc("/mcp/manage", h.mcpHTTP)
-	mux.HandleFunc("/mcp/apps/{id}", h.mcpHTTP)
-	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp/manage", h.mcpProtectedResource)
-	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp/apps/{id}", h.mcpProtectedResource)
-	mux.HandleFunc("GET /.well-known/oauth-authorization-server", h.oauthMetadata)
-	mux.HandleFunc("POST /oauth/register", h.oauthRegister)
-	mux.HandleFunc("GET /oauth/authorize", h.oauthAuthorize)
-	mux.HandleFunc("POST /oauth/authorize", h.oauthAuthorizeDecision)
-	mux.HandleFunc("POST /oauth/token", h.oauthToken)
-	mux.HandleFunc("POST /oauth/revoke", h.oauthRevoke)
+	h.registerMCPRoutes(mux)
 	static, err := fs.Sub(embeddedFiles, "static")
 	if err == nil {
 		mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))

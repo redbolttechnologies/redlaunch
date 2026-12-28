@@ -1,4 +1,4 @@
-package service
+package oauth
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"redlaunch/internal/apitokens"
 	"redlaunch/internal/application"
 	"redlaunch/internal/store"
 )
@@ -41,7 +42,7 @@ func (c *oauthTestClock) Advance(d time.Duration) {
 
 // newOAuthServiceForTest uses a real SQLite store so compare-and-swap and
 // cascade behavior are exercised, plus a controllable clock for expiry rules.
-func newOAuthServiceForTest(t *testing.T) (*OAuthService, *store.Store, *oauthTestClock, int64) {
+func newOAuthServiceForTest(t *testing.T) (*Service, *store.Store, *oauthTestClock, int64) {
 	t.Helper()
 	database, err := store.Open(t.Context(), t.TempDir()+"/redlaunch.db")
 	if err != nil {
@@ -52,11 +53,11 @@ func newOAuthServiceForTest(t *testing.T) (*OAuthService, *store.Store, *oauthTe
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewOAuthService(database, database)
+	service, err := New(database, application.ParseOAuthResource, database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Anchored to real time because APITokenService.Authenticate checks expiry
+	// Anchored to real time because the API token service.Authenticate checks expiry
 	// against the wall clock.
 	clock := &oauthTestClock{now: time.Now().UTC().Truncate(time.Second)}
 	service.now = clock.Now
@@ -72,7 +73,7 @@ func oauthErrorCode(t *testing.T, err error) string {
 	return protocolError.Code
 }
 
-func registerOAuthClientForTest(t *testing.T, service *OAuthService) application.OAuthClient {
+func registerOAuthClientForTest(t *testing.T, service *Service) application.OAuthClient {
 	t.Helper()
 	client, err := service.RegisterClient(t.Context(), application.OAuthClientRegistration{
 		ClientName:   "Codex",
@@ -96,7 +97,7 @@ func oauthAuthorizationForTest(clientID, resource string) application.OAuthAutho
 	}
 }
 
-func approveOAuthForTest(t *testing.T, service *OAuthService, request application.OAuthAuthorizationRequest) string {
+func approveOAuthForTest(t *testing.T, service *Service, request application.OAuthAuthorizationRequest) string {
 	t.Helper()
 	location, err := service.CompleteAuthorization(t.Context(), oauthTestOrigin, request, true)
 	if err != nil {
@@ -113,7 +114,7 @@ func approveOAuthForTest(t *testing.T, service *OAuthService, request applicatio
 	return code
 }
 
-func exchangeOAuthCodeForTest(service *OAuthService, clientID, code, verifier, resource string) (application.OAuthTokenResponse, error) {
+func exchangeOAuthCodeForTest(service *Service, clientID, code, verifier, resource string) (application.OAuthTokenResponse, error) {
 	return service.ExchangeToken(context.Background(), application.OAuthTokenRequest{
 		GrantType:    application.OAuthGrantTypeAuthorizationCode,
 		ClientID:     clientID,
@@ -124,7 +125,7 @@ func exchangeOAuthCodeForTest(service *OAuthService, clientID, code, verifier, r
 	})
 }
 
-func issueOAuthTokensForTest(t *testing.T, service *OAuthService, clientID, resource string) application.OAuthTokenResponse {
+func issueOAuthTokensForTest(t *testing.T, service *Service, clientID, resource string) application.OAuthTokenResponse {
 	t.Helper()
 	code := approveOAuthForTest(t, service, oauthAuthorizationForTest(clientID, resource))
 	tokens, err := exchangeOAuthCodeForTest(service, clientID, code, oauthTestVerify, resource)
@@ -134,7 +135,7 @@ func issueOAuthTokensForTest(t *testing.T, service *OAuthService, clientID, reso
 	return tokens
 }
 
-func refreshOAuthForTest(service *OAuthService, clientID, refreshToken string) (application.OAuthTokenResponse, error) {
+func refreshOAuthForTest(service *Service, clientID, refreshToken string) (application.OAuthTokenResponse, error) {
 	return service.ExchangeToken(context.Background(), application.OAuthTokenRequest{
 		GrantType:    application.OAuthGrantTypeRefreshToken,
 		ClientID:     clientID,
@@ -142,9 +143,9 @@ func refreshOAuthForTest(service *OAuthService, clientID, refreshToken string) (
 	})
 }
 
-func oauthAPITokensForTest(t *testing.T, database *store.Store) *APITokenService {
+func oauthAPITokensForTest(t *testing.T, database *store.Store) *apitokens.Service {
 	t.Helper()
-	apiTokens, err := NewAPITokenService(database, database)
+	apiTokens, err := apitokens.New(database, database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +388,7 @@ func TestOAuthReplayIsMemoryOnlyAndDoesNotSurviveRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	restarted, err := NewOAuthService(database, database)
+	restarted, err := New(database, application.ParseOAuthResource, database)
 	if err != nil {
 		t.Fatal(err)
 	}
