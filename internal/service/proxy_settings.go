@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"redlaunch/internal/application"
@@ -74,48 +73,6 @@ func (s *Applications) SaveProxySettings(ctx context.Context, id int64, settings
 		return err
 	}
 	return nil
-}
-
-func writeProxyPolicy(b *strings.Builder, p application.ProxySettings, upstream string) {
-	if c := p.Compression; c != nil {
-		formats := []string{}
-		if c.Zstandard {
-			formats = append(formats, "zstd")
-		}
-		if c.Brotli {
-			formats = append(formats, "br")
-		}
-		if c.Gzip {
-			formats = append(formats, "gzip")
-		}
-		if len(formats) > 0 {
-			fmt.Fprintf(b, "        encode %s {\n            minimum_length %d\n        }\n", strings.Join(formats, " "), c.MinimumLength)
-		}
-	}
-	if h := p.SecurityHeaders; h != nil {
-		for _, header := range [][2]string{{"X-Content-Type-Options", h.ContentTypeOptions}, {"X-Frame-Options", h.FrameOptions}, {"Referrer-Policy", h.ReferrerPolicy}, {"Content-Security-Policy", h.ContentSecurityPolicy}, {"Permissions-Policy", h.PermissionsPolicy}, {"Strict-Transport-Security", h.StrictTransportSecurity}} {
-			if header[1] != "" {
-				fmt.Fprintf(b, "        header >%s %s\n", header[0], strconv.Quote(header[1]))
-			}
-		}
-	}
-	if p.CacheControl != nil && *p.CacheControl != "" {
-		fmt.Fprintf(b, "        header >Cache-Control %s\n", strconv.Quote(*p.CacheControl))
-	}
-	if p.BodyLimit != nil && p.BodyLimit.Bytes > 0 {
-		fmt.Fprintf(b, "        request_body {\n            max_size %d\n        }\n", p.BodyLimit.Bytes)
-	}
-	fmt.Fprintf(b, "        reverse_proxy %s", upstream)
-	if t := p.Timeouts; t != nil && (t.Dial != "" || t.ResponseHeader != "" || t.Read != "" || t.Write != "") {
-		b.WriteString(" {\n            transport http {\n")
-		for _, timeout := range [][2]string{{"dial_timeout", t.Dial}, {"response_header_timeout", t.ResponseHeader}, {"read_timeout", t.Read}, {"write_timeout", t.Write}} {
-			if timeout[1] != "" {
-				fmt.Fprintf(b, "                %s %s\n", timeout[0], timeout[1])
-			}
-		}
-		b.WriteString("            }\n        }")
-	}
-	b.WriteString("\n")
 }
 
 const brotliProxyDockerfile = `FROM caddy:2.11.4-builder-alpine AS builder

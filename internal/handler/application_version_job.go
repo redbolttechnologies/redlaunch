@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/httpsecurity"
 )
 
 const (
@@ -73,7 +74,7 @@ func newApplicationVersionJobStore() *applicationVersionJobStore {
 // double-submitted form joins it, and refuses a different deployment while
 // one is running.
 func (s *applicationVersionJobStore) createUnique(applicationID int64, sourceTag string) (*applicationVersionJob, bool, error) {
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, false, err
 	}

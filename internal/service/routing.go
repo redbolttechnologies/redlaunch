@@ -6,12 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/caddy"
 )
 
 const defaultManagementPort = 8080
@@ -236,7 +235,7 @@ func (s *Applications) prepareRouting(ctx context.Context, applicationID, domain
 	if !routingServiceExists(services, serviceName) {
 		return application.Routing{}, application.ErrServiceNotFound
 	}
-	if len(routingHost(domain.Name, subdomain)) > application.MaxDomainNameLength {
+	if len(caddy.Host(domain.Name, subdomain)) > application.MaxDomainNameLength {
 		return application.Routing{}, application.ErrRoutingHostTooLong
 	}
 
@@ -261,13 +260,6 @@ func routingServiceExists(services []application.Service, name string) bool {
 	return false
 }
 
-func routingHost(domainName, subdomain string) string {
-	if subdomain == "" {
-		return domainName
-	}
-	return subdomain + "." + domainName
-}
-
 func routingUpstream(item application.Routing) string {
 	port, err := application.ValidateRoutingPort(item.ServicePort)
 	if err != nil {
@@ -283,141 +275,16 @@ func managementUpstream(port int) string {
 	return "http://host.docker.internal:" + strconv.Itoa(port)
 }
 
-// renderCaddyfile creates the complete Caddy configuration for all persisted
-// mappings. Host blocks are grouped so mappings for the same host share one
-// Caddy site, and longer path matchers are evaluated first.
-//
-// Request paths are prefix routes: a request path of "/" matches every path
-// on the host, while "/api" matches "/api" and "/api/*" but not "/apifoo".
-// Caddy's path matcher is exact by default, so each prefix expands to an
-// exact matcher plus a "/*" subpath matcher. Rewrites preserve the matched
-// suffix: "/api/foo" with service path "/app" proxies to "/app/foo".
-func renderCaddyfile(routings []application.Routing, redlaunchDomains []application.RedlaunchDomain) string {
-	return renderCaddyfileWithManagementPort(routings, redlaunchDomains, defaultManagementPort)
-}
-
-// caddyPathMatchers expands a persisted request path into Caddy path matcher
-// tokens. Plain prefixes become an exact token plus a subpath wildcard.
-// Paths already containing "*" are used as-is so explicit wildcard routes
-// keep their configured matching.
-func caddyPathMatchers(requestPath string) []string {
-	if strings.Contains(requestPath, "*") {
-		return []string{requestPath}
-	}
-	if requestPath == "/" {
-		return []string{"/*"}
-	}
-	trimmed := strings.TrimSuffix(requestPath, "/")
-	if trimmed == "" {
-		return []string{"/*"}
-	}
-	return []string{requestPath, trimmed + "/*"}
-}
-
-// caddyRequestBase strips wildcard and trailing-slash decoration from a
-// request path for prefix manipulation. Empty means the site root.
-func caddyRequestBase(requestPath string) string {
-	base := requestPath
-	if index := strings.Index(base, "*"); index >= 0 {
-		base = base[:index]
-	}
-	return strings.TrimSuffix(base, "/")
-}
-
-// caddyRewriteDirectives returns the Caddy directives that map a request
-// prefix to a service prefix while preserving the remaining suffix and query
-// string. A nil result means no rewrite is needed (identity proxy).
-func caddyRewriteDirectives(requestPath, servicePath string) []string {
-	requestBase := caddyRequestBase(requestPath)
-	serviceTrimmed := strings.TrimSuffix(servicePath, "/")
-
-	if serviceTrimmed == "" {
-		if requestBase == "" {
-			return nil
-		}
-		return []string{"uri strip_prefix " + requestBase}
-	}
-	if requestBase == "" {
-		return []string{"rewrite * " + serviceTrimmed + "{uri}"}
-	}
-	pattern := "^" + regexp.QuoteMeta(requestBase) + "($|/)"
-	replacement := strings.ReplaceAll(serviceTrimmed, "$", "$$") + "$1"
-	return []string{"uri path_regexp " + pattern + " " + replacement}
-}
-
-func renderCaddyfileWithManagementPort(routings []application.Routing, redlaunchDomains []application.RedlaunchDomain, managementPort int) string {
-	return renderCaddyfileWithSettings(routings, redlaunchDomains, managementPort, nil)
-}
-
+// renderCaddyfileWithSettings renders the shared Caddyfile with Docker network
+// upstreams for application containers and the management interface.
 func renderCaddyfileWithSettings(routings []application.Routing, redlaunchDomains []application.RedlaunchDomain, managementPort int, settings map[int64]application.ProxySettings) string {
-	byHost := make(map[string][]application.Routing)
-	for _, item := range routings {
-		host := routingHost(item.DomainName, item.Subdomain)
-		if host == "" {
-			continue
-		}
-		byHost[host] = append(byHost[host], item)
-	}
-	redlaunchHosts := make(map[string]struct{}, len(redlaunchDomains))
-	for _, domain := range redlaunchDomains {
-		host := strings.TrimSpace(strings.ToLower(domain.Name))
-		if host == "" {
-			continue
-		}
-		redlaunchHosts[host] = struct{}{}
-		if _, ok := byHost[host]; !ok {
-			byHost[host] = nil
-		}
-	}
-
-	hosts := make([]string, 0, len(byHost))
-	for host := range byHost {
-		hosts = append(hosts, host)
-	}
-	sort.Strings(hosts)
-
-	var builder strings.Builder
-	builder.WriteString("# Routes managed by Redlaunch.\n")
-	for _, host := range hosts {
-		items := byHost[host]
-		sort.SliceStable(items, func(left, right int) bool {
-			if len(items[left].Path) != len(items[right].Path) {
-				return len(items[left].Path) > len(items[right].Path)
-			}
-			return items[left].ID < items[right].ID
-		})
-
-		builder.WriteString("\n")
-		builder.WriteString(host)
-		builder.WriteString(" {\n")
-		for _, item := range items {
-			matcher := "redlaunch_route_" + strconv.FormatInt(item.ID, 10)
-			builder.WriteString("    @")
-			builder.WriteString(matcher)
-			builder.WriteString(" path ")
-			builder.WriteString(strings.Join(caddyPathMatchers(item.Path), " "))
-			builder.WriteString("\n")
-			builder.WriteString("    handle @")
-			builder.WriteString(matcher)
-			builder.WriteString(" {\n")
-			for _, directive := range caddyRewriteDirectives(item.Path, item.ServicePath) {
-				builder.WriteString("        ")
-				builder.WriteString(directive)
-				builder.WriteString("\n")
-			}
-			writeProxyPolicy(&builder, settings[item.ApplicationID].Resolve(settings[0]), routingUpstream(item))
-			builder.WriteString("    }\n")
-		}
-		if _, ok := redlaunchHosts[host]; ok {
-			builder.WriteString("    handle {\n")
-			builder.WriteString("        reverse_proxy ")
-			builder.WriteString(managementUpstream(managementPort))
-			builder.WriteString("\n")
-			builder.WriteString("    }\n")
-		}
-		builder.WriteString("}\n")
-	}
-	return builder.String()
+	return caddy.Render(caddy.Config{
+		Routings:           routings,
+		Upstream:           routingUpstream,
+		ManagementDomains:  redlaunchDomains,
+		ManagementUpstream: managementUpstream(managementPort),
+		Settings:           settings,
+	})
 }
 
 func (s *Applications) refreshProxyConfiguration(ctx context.Context) error {

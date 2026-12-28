@@ -1196,7 +1196,7 @@ func TestRenderCaddyfileUsesPrefixMatchers(t *testing.T) {
 		{ID: 2, DomainName: "example.com", Path: "/api", ServiceName: "api", ServicePort: 3000, ServicePath: "/"},
 		{ID: 3, DomainName: "example.com", Path: "/app", ServiceName: "frontend", ServicePort: 8080, ServicePath: "/app"},
 	}
-	got := renderCaddyfile(routings, nil)
+	got := renderCaddyfileWithSettings(routings, nil, defaultManagementPort, nil)
 
 	// The site-root route must match subpaths such as /_app/immutable/*.js
 	// and proxy them unchanged instead of returning an empty unmatched handle.

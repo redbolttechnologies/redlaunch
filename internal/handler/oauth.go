@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/httpsecurity"
 )
 
 // oauthService is the authorization server behind the /oauth endpoints and
@@ -317,7 +318,7 @@ func oauthConsentContentSecurityPolicy(redirectURI string) (string, error) {
 		}
 	}
 	source := callback.Scheme + "://" + callback.Host
-	return strings.Replace(defaultContentSecurityPolicy, "form-action 'self';", "form-action 'self' "+source+";", 1), nil
+	return strings.Replace(httpsecurity.DefaultContentSecurityPolicy, "form-action 'self';", "form-action 'self' "+source+";", 1), nil
 }
 
 func (h *Handler) writeOAuthPage(w http.ResponseWriter, status int, message string) {

@@ -1,0 +1,109 @@
+# Routes managed by Redlaunch.
+
+admin.example.com {
+    @redlaunch_route_4 path /files/*
+    handle @redlaunch_route_4 {
+        uri path_regexp ^/files($|/) /data$1
+        encode zstd br gzip {
+            minimum_length 512
+        }
+        header >X-Content-Type-Options "nosniff"
+        header >Content-Security-Policy "default-src 'self'; report-uri \"/report\""
+        header >Cache-Control "private, no-store"
+        request_body {
+            max_size 4096
+        }
+        reverse_proxy redbolt-3-files:80 {
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 30s
+                read_timeout 1m
+                write_timeout 1m
+            }
+        }
+    }
+    handle {
+        reverse_proxy http://host.docker.internal:9090
+    }
+}
+
+example.com {
+    @redlaunch_route_2 path /api /api/*
+    handle @redlaunch_route_2 {
+        uri strip_prefix /api
+        header >X-Content-Type-Options "nosniff"
+        header >Content-Security-Policy "default-src 'self'; report-uri \"/report\""
+        reverse_proxy redbolt-2-api:3000 {
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 30s
+                read_timeout 1m
+                write_timeout 1m
+            }
+        }
+    }
+    @redlaunch_route_3 path /app /app/*
+    handle @redlaunch_route_3 {
+        uri path_regexp ^/app($|/) /v1.0$$$1
+        header >X-Content-Type-Options "nosniff"
+        header >Content-Security-Policy "default-src 'self'; report-uri \"/report\""
+        reverse_proxy redbolt-2-frontend:8080 {
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 30s
+                read_timeout 1m
+                write_timeout 1m
+            }
+        }
+    }
+    @redlaunch_route_1 path /*
+    handle @redlaunch_route_1 {
+        encode zstd br gzip {
+            minimum_length 512
+        }
+        header >X-Content-Type-Options "nosniff"
+        header >Content-Security-Policy "default-src 'self'; report-uri \"/report\""
+        header >Cache-Control "private, no-store"
+        request_body {
+            max_size 4096
+        }
+        reverse_proxy redbolt-1-web:80 {
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 30s
+                read_timeout 1m
+                write_timeout 1m
+            }
+        }
+    }
+}
+
+panel.example.com {
+    handle {
+        reverse_proxy http://host.docker.internal:9090
+    }
+}
+
+zeta.example {
+    @redlaunch_route_5 path /*
+    handle @redlaunch_route_5 {
+        rewrite * /base{uri}
+        encode zstd br gzip {
+            minimum_length 512
+        }
+        header >X-Content-Type-Options "nosniff"
+        header >Content-Security-Policy "default-src 'self'; report-uri \"/report\""
+        header >Cache-Control "private, no-store"
+        request_body {
+            max_size 4096
+        }
+        reverse_proxy redbolt-3-web:80 {
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 30s
+                read_timeout 1m
+                write_timeout 1m
+            }
+        }
+    }
+}

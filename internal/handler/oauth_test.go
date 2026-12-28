@@ -12,6 +12,7 @@ import (
 
 	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
+	"redlaunch/internal/httpsecurity"
 	"redlaunch/internal/service"
 	"redlaunch/internal/store"
 )
@@ -214,7 +215,7 @@ func TestOAuthAuthorizeRequiresSignInThenShowsConsent(t *testing.T) {
 		t.Fatal("consent page is cacheable")
 	}
 	callback, _ := url.Parse(oauthHandlerRedirect)
-	expectedPolicy := strings.Replace(defaultContentSecurityPolicy, "form-action 'self';", "form-action 'self' "+callback.Scheme+"://"+callback.Host+";", 1)
+	expectedPolicy := strings.Replace(httpsecurity.DefaultContentSecurityPolicy, "form-action 'self';", "form-action 'self' "+callback.Scheme+"://"+callback.Host+";", 1)
 	if signedIn.Header().Get("Content-Security-Policy") != expectedPolicy {
 		t.Fatal("consent policy must allow exactly the registered callback origin and retain other restrictions")
 	}
@@ -238,7 +239,7 @@ func TestOAuthConsentPolicyAllowsOnlyCallbackOrigin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := strings.Replace(defaultContentSecurityPolicy, "form-action 'self';", "form-action 'self' "+tc.source+";", 1)
+			want := strings.Replace(httpsecurity.DefaultContentSecurityPolicy, "form-action 'self';", "form-action 'self' "+tc.source+";", 1)
 			if policy != want {
 				t.Fatalf("policy = %q, want %q", policy, want)
 			}
@@ -264,12 +265,12 @@ func TestOAuthCallbackPolicyIsScopedToValidatedConsent(t *testing.T) {
 	query := fixture.authorizeQuery(oauthHandlerOrigin + "/mcp/manage")
 	query.Set("redirect_uri", "https://unregistered.example.com/callback")
 	response := oauthHandlerRequest(fixture.web, http.MethodGet, oauthHandlerOrigin+"/oauth/authorize?"+query.Encode(), nil, "", fixture.session)
-	if response.Code != http.StatusBadRequest || response.Header().Get("Content-Security-Policy") != defaultContentSecurityPolicy {
+	if response.Code != http.StatusBadRequest || response.Header().Get("Content-Security-Policy") != httpsecurity.DefaultContentSecurityPolicy {
 		t.Fatal("unregistered callback must not relax the form policy")
 	}
 	for _, path := range []string{"/login", "/settings"} {
 		response := oauthHandlerRequest(fixture.web, http.MethodGet, oauthHandlerOrigin+path, nil, "", fixture.session)
-		if response.Header().Get("Content-Security-Policy") != defaultContentSecurityPolicy {
+		if response.Header().Get("Content-Security-Policy") != httpsecurity.DefaultContentSecurityPolicy {
 			t.Fatalf("%s policy allows external form destinations", path)
 		}
 	}
@@ -283,7 +284,7 @@ func TestOAuthAuthorizeShowsErrorPageForUnsafeRequests(t *testing.T) {
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "PKCE with an S256 code_challenge is required.") {
 		t.Fatalf("request without PKCE = %d %s", recorder.Code, recorder.Body.String())
 	}
-	if recorder.Header().Get("Content-Security-Policy") != defaultContentSecurityPolicy {
+	if recorder.Header().Get("Content-Security-Policy") != httpsecurity.DefaultContentSecurityPolicy {
 		t.Fatal("invalid authorization request relaxed the form policy")
 	}
 

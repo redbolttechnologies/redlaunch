@@ -24,9 +24,11 @@ import (
 
 	"redlaunch/internal/application"
 	redlaunchauth "redlaunch/internal/auth"
+	"redlaunch/internal/httpsecurity"
 	systemmetrics "redlaunch/internal/metrics"
 	"redlaunch/internal/service"
 	"redlaunch/internal/version"
+	"redlaunch/internal/webassets"
 )
 
 //go:embed templates/*.html static/*
@@ -406,7 +408,7 @@ func New(logger *slog.Logger, dependencies ...any) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	csrfToken, err := newCSRFToken()
+	csrfToken, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, fmt.Errorf("create CSRF token: %w", err)
 	}
@@ -952,7 +954,10 @@ func (h *Handler) Routes() http.Handler {
 	} else {
 		h.logger.Error("mount static files", "error", err)
 	}
-	return h.withSecurityHeaders(h.withOriginCheck(h.withCSRFProtection(h.withAuthentication(mux))))
+	if err := webassets.Register(mux); err != nil {
+		h.logger.Error("mount shared static files", "error", err)
+	}
+	return httpsecurity.Headers(h.withOriginCheck(h.withCSRFProtection(h.withAuthentication(mux))))
 }
 
 func (h *Handler) index(w http.ResponseWriter, r *http.Request) {

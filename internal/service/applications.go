@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/caddy"
 	"redlaunch/internal/compose"
 )
 
@@ -983,7 +984,7 @@ func (s *Applications) proxyDomainsOnly(ctx context.Context) (application.ProxyD
 func proxyDomainsFromRoutings(routings []application.Routing, applicationNames map[int64]string) []application.ProxyDomain {
 	domains := make([]application.ProxyDomain, 0, len(routings))
 	for _, routing := range routings {
-		host := strings.TrimSpace(routingHost(routing.DomainName, routing.Subdomain))
+		host := strings.TrimSpace(caddy.Host(routing.DomainName, routing.Subdomain))
 		if host == "" {
 			continue
 		}

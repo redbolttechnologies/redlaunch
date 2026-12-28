@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/httpsecurity"
 )
 
 const (
@@ -70,7 +71,7 @@ func (s *postgresJobStore) create(applicationID int64) (*postgresJob, error) {
 }
 
 func (s *postgresJobStore) createUnique(applicationID int64) (*postgresJob, bool, error) {
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, false, err
 	}

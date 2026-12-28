@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/httpsecurity"
 )
 
 const (
@@ -70,7 +71,7 @@ func (s *redisServiceJobStore) create(applicationID int64) (*redisServiceJob, er
 }
 
 func (s *redisServiceJobStore) createUnique(applicationID int64) (*redisServiceJob, bool, error) {
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, false, err
 	}

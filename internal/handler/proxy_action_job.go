@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"redlaunch/internal/httpsecurity"
 )
 
 const (
@@ -49,7 +51,7 @@ func newProxyActionJobStore() *proxyActionJobStore {
 }
 
 func (s *proxyActionJobStore) createUnique(operation string) (*proxyActionJob, bool, error) {
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, false, err
 	}

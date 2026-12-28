@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"redlaunch/internal/httpsecurity"
 )
 
 const (
@@ -65,7 +67,7 @@ func (s *setupJobStore) create(installProxy, installRegistry bool) (*setupJob, e
 }
 
 func (s *setupJobStore) createUnique(installProxy, installRegistry bool) (*setupJob, bool, error) {
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, false, err
 	}

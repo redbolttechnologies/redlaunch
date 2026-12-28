@@ -14,6 +14,7 @@ import (
 
 	"redlaunch/internal/application"
 	redlaunchauth "redlaunch/internal/auth"
+	"redlaunch/internal/httpsecurity"
 )
 
 type authenticatedUserContextKey struct{}
@@ -105,7 +106,7 @@ func (h *Handler) googleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Google sign-in could not be started.", http.StatusInternalServerError)
 		return
 	}
-	state, err := newCSRFToken()
+	state, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		h.logger.Error("create Google OAuth state", "error", err)
 		http.Error(w, "Google sign-in could not be started.", http.StatusInternalServerError)
@@ -148,7 +149,7 @@ func (h *Handler) googleCallback(w http.ResponseWriter, r *http.Request) {
 	h.expireOAuthCookies(w, r)
 
 	stateCookie, err := r.Cookie(oauthStateCookieName)
-	if err != nil || !validCSRFToken(r.URL.Query().Get("state"), stateCookie.Value) {
+	if err != nil || !httpsecurity.ValidCSRFToken(r.URL.Query().Get("state"), stateCookie.Value) {
 		h.writeLoginPage(w, http.StatusBadRequest, loginPageData{
 			CSRFToken:      h.setCSRFCookie(w, r),
 			Next:           target,

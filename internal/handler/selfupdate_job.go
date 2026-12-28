@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/httpsecurity"
 )
 
 const (
@@ -63,7 +64,7 @@ func newSelfUpdateJobStore() *selfUpdateJobStore {
 }
 
 func (s *selfUpdateJobStore) createUnique() (*selfUpdateJob, bool, error) {
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, false, err
 	}

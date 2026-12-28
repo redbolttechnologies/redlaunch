@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/httpsecurity"
 )
 
 const (
@@ -59,7 +60,7 @@ func newBackupJobStore() *backupJobStore {
 }
 
 func (s *backupJobStore) createUnique(applicationID int64, serviceName, operation string) (*backupJob, bool, error) {
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, false, err
 	}

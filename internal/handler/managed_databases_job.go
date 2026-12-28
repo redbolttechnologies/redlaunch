@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/httpsecurity"
 )
 
 const (
@@ -76,7 +77,7 @@ func newManagedDatabasesJobStore() *managedDatabasesJobStore {
 // createUnique starts a job unless one is already running; managed database
 // operations share one container lock, so a second job could only wait.
 func (s *managedDatabasesJobStore) createUnique(kind, provider, database string) (*managedDatabasesJob, bool, error) {
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		return nil, false, err
 	}

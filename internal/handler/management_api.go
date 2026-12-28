@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"redlaunch/internal/application"
+	"redlaunch/internal/httpsecurity"
 )
 
 // managementJob retains only a sanitized result, never request arguments or
@@ -81,7 +82,7 @@ func (h *Handler) managementAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIJSON(w, http.StatusOK, map[string]any{"status": "complete", "result": result})
 		return
 	}
-	id, err := newCSRFToken()
+	id, err := httpsecurity.NewCSRFToken()
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "Could not create management job.")
 		return
