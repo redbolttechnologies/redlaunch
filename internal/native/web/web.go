@@ -59,7 +59,10 @@ type Config struct {
 	Updater        Updater
 	Runtimes       Runtimes
 	Applications   Applications
-	Logger         *slog.Logger
+	Tokens         Tokens
+	// PanelAddress is where API requests from this server go.
+	PanelAddress string
+	Logger       *slog.Logger
 }
 
 // Handler serves the panel.
@@ -70,6 +73,8 @@ type Handler struct {
 	updater      Updater
 	runtimes     Runtimes
 	applications Applications
+	tokens       Tokens
+	panelAddress string
 	logger       *slog.Logger
 	templates    *template.Template
 	sessions     *websession.Manager
@@ -108,6 +113,7 @@ type page struct {
 	ApplicationForm applicationForm
 	Application     *applicationPage
 	ProxySettings   *proxySettingsPage
+	Access          *access
 }
 
 // progress is the dialog that follows a background operation.
@@ -130,8 +136,8 @@ func New(config Config) (*Handler, error) {
 	if config.Authentication == nil || !config.Authentication.Enabled() {
 		return nil, errors.New("authentication is required")
 	}
-	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Runtimes == nil || config.Applications == nil || config.Logger == nil {
-		return nil, errors.New("proxy, metrics, users, updater, runtimes, applications, and logger are required")
+	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Runtimes == nil || config.Applications == nil || config.Tokens == nil || config.PanelAddress == "" || config.Logger == nil {
+		return nil, errors.New("proxy, metrics, users, updater, runtimes, applications, tokens, panel address, and logger are required")
 	}
 	templates, err := template.New("native").Funcs(template.FuncMap{
 		"percent": func(value float64) string { return fmt.Sprintf("%.1f%%", max(value, 0)) },
@@ -145,7 +151,7 @@ func New(config Config) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, runtimes: config.Runtimes, applications: config.Applications, logger: config.Logger, templates: templates, address: localAddress()}
+	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, runtimes: config.Runtimes, applications: config.Applications, tokens: config.Tokens, panelAddress: config.PanelAddress, logger: config.Logger, templates: templates, address: localAddress()}
 	if h.hostname, err = os.Hostname(); err != nil {
 		h.hostname = "Unavailable"
 	}
@@ -154,6 +160,11 @@ func New(config Config) (*Handler, error) {
 		Logger:         config.Logger,
 		CookiePrefix:   "redlaunch_native",
 		Domains:        h.domains,
+
+		ExemptAuthentication: isAPIRequest,
+		ExemptCSRF:           isAPIRequest,
+		ExemptOrigin:         isAPIRequest,
+
 		// The panel listens on loopback only, so a request for its public
 		// hostname came through Caddy over HTTPS. Requests through an SSH
 		// tunnel use localhost and plain HTTP.
@@ -205,6 +216,13 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("POST /applications/{name}/routes/delete", h.afterSetup(h.deleteRoute))
 	mux.HandleFunc("GET /applications/{name}/proxy", h.afterSetup(h.proxySettings))
 	mux.HandleFunc("POST /applications/{name}/proxy", h.afterSetup(h.saveProxySettings))
+	mux.HandleFunc("POST /applications/{name}/ssh-keys", h.afterSetup(h.createKey))
+	mux.HandleFunc("POST /applications/{name}/ssh-keys/revoke", h.afterSetup(h.revokeKey))
+	mux.HandleFunc("POST /applications/{name}/api-tokens", h.afterSetup(h.createToken))
+	mux.HandleFunc("POST /applications/{name}/api-tokens/revoke", h.afterSetup(h.revokeToken))
+	mux.HandleFunc("POST /settings/api-tokens", h.afterSetup(h.createToken))
+	mux.HandleFunc("POST /settings/api-tokens/revoke", h.afterSetup(h.revokeToken))
+	mux.HandleFunc("POST /api/v1/applications/{name}/restart", h.restartThroughAPI)
 	mux.HandleFunc("GET /settings/proxy", h.afterSetup(h.proxySettings))
 	mux.HandleFunc("POST /settings/proxy", h.afterSetup(h.saveProxySettings))
 	mux.HandleFunc("GET /runtimes", h.afterSetup(h.runtimesPage))
@@ -347,7 +365,7 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "read panel domain", err)
 		return
 	}
-	h.writeSettings(w, r, http.StatusOK, page{Domain: domain, Notice: notices[r.URL.Query().Get("saved")], UserDialog: h.requestedUserDialog(r)})
+	h.writeSettings(w, r, http.StatusOK, page{Domain: domain, Notice: notices[r.URL.Query().Get("saved")], UserDialog: h.requestedUserDialog(r), Access: requestedAccess(r)})
 }
 
 var notices = map[string]string{
@@ -382,6 +400,10 @@ func (h *Handler) writeSettings(w http.ResponseWriter, r *http.Request, status i
 	var err error
 	if data.Users, err = h.users.List(r.Context()); err != nil {
 		h.fail(w, "list users", err)
+		return
+	}
+	if data.Access, err = h.loadAccess(r.Context(), data.Access, apps.Overview{}); err != nil {
+		h.fail(w, "read API tokens", err)
 		return
 	}
 	h.writePage(w, r, status, "settings.html", data)

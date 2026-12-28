@@ -38,6 +38,7 @@
       {{template "application-tab" (tab $app.Tab "secrets" "Secrets")}}
       {{end}}
       {{template "application-tab" (tab $app.Tab "domains" "Domains")}}
+      {{template "application-tab" (tab $app.Tab "deploy" "Deploy")}}
       {{if eq $app.Type "service"}}{{template "application-tab" (tab $app.Tab "logs" "Logs")}}{{end}}
       {{template "application-tab" (tab $app.Tab "settings" "Settings")}}
     </div>
@@ -151,6 +152,16 @@
           {{else}}<p>No domains are configured. The application can be reached only from this server.</p>{{end}}
         </div>
       </section>
+    </section>
+
+    <section class="application-tab-panel" id="deploy-panel" role="tabpanel" aria-labelledby="deploy-tab" tabindex="0"{{if ne $app.Tab "deploy"}} hidden{{end}}>
+      <div class="settings-page">
+      {{if .Access.NewKey}}{{template "access-new-key" .Access}}{{end}}
+      {{if .Access.NewToken}}{{template "access-new-token" .Access}}{{end}}
+      {{template "access-keys" .Access}}
+      {{if eq $app.Type "service"}}{{template "access-tokens" .Access}}{{end}}
+      {{template "access-commands" .Access}}
+      </div>
     </section>
 
     {{if eq $app.Type "service"}}
@@ -270,6 +281,7 @@
 </dialog>
 {{end}}
 {{end}}
+{{template "access-dialog" .}}
 {{template "layout-end" .}}
 {{end}}
 

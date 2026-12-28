@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"redlaunch/internal/application"
 	"redlaunch/internal/native/apps"
 	"redlaunch/internal/native/envfile"
 	"redlaunch/internal/native/store"
@@ -26,8 +27,8 @@ func (f *fakeApplications) call(format string, args ...any) error {
 }
 func (f *fakeApplications) List(context.Context) ([]apps.Overview, error) {
 	return []apps.Overview{
-		{Application: store.Application{Name: "docs", Type: "static", Port: 20001}},
-		{Application: store.Application{Name: "shop", Type: "service", Command: `./shop "<b>"`, Runtime: "go", Line: "1.26", Port: 20000}, State: "running", NeedsRestart: true},
+		{Application: store.Application{ID: 2, Name: "docs", Type: "static", Port: 20001}},
+		{Application: store.Application{ID: 1, Name: "shop", Type: "service", Command: `./shop "<b>"`, Runtime: "go", Line: "1.26", Port: 20000}, State: "running", NeedsRestart: true},
 	}, nil
 }
 func (f *fakeApplications) Get(ctx context.Context, name string) (apps.Overview, error) {
@@ -65,6 +66,18 @@ func (f *fakeApplications) Sandbox(context.Context) (apps.Sandbox, error) {
 	return apps.Sandbox{Missing: []string{"ProtectProc"}}, nil
 }
 
+func (f *fakeApplications) SSHKeys(context.Context, string) ([]store.SSHKey, error) {
+	return []store.SSHKey{{ID: 3, Name: "<b>ci", Fingerprint: "SHA256:abc"}}, nil
+}
+func (f *fakeApplications) CreateSSHKey(_ context.Context, name, label string) (apps.NewSSHKey, error) {
+	return apps.NewSSHKey{PrivateKey: "PRIVATE"}, f.call("key %s %s", name, label)
+}
+func (f *fakeApplications) RevokeSSHKey(_ context.Context, name string, id int64) error {
+	return f.call("revoke %s %d", name, id)
+}
+func (f *fakeApplications) HostKeys() ([]application.SSHHostKey, error) {
+	return []application.SSHHostKey{{PublicKey: "ssh-ed25519 HOSTKEY"}}, nil
+}
 func (f *fakeApplications) Logs(context.Context, string) ([]string, error) {
 	return []string{"started <b>now</b>"}, nil
 }
@@ -91,6 +104,11 @@ func TestApplicationPages(t *testing.T) {
 		"/applications/shop?tab=domains&action=route":                  {"Add domain</h2>"},
 		"/applications/shop?tab=domains&action=route&id=4":             {"Edit domain</h2>", `name="route_id" value="4"`, `value="/api"`},
 		"/applications/shop?tab=domains&action=delete-route&id=4":      {"Remove domain</h2>"},
+		"/applications/shop?tab=deploy":                                {"&lt;b&gt;ci", "SHA256:abc", "YOUR_SERVER ssh-ed25519 HOSTKEY", "app-shop@YOUR_SERVER:app/", "/api/v1/applications/shop/restart"},
+		"/applications/shop?tab=deploy&action=key":                     {"Create SSH key</h2>", `action="/applications/shop/ssh-keys"`},
+		"/applications/shop?tab=deploy&action=revoke-key&id=3":         {"Revoke SSH key</h2>", `name="id" value="3"`},
+		"/applications/shop?tab=deploy&action=token":                   {"Create API token</h2>", `action="/applications/shop/api-tokens"`},
+		"/settings?action=token":                                       {"Create API token</h2>", `action="/settings/api-tokens"`},
 		"/applications/shop/proxy":                                     {"Override the defaults", `value="&lt;i&gt;&#34;x"`},
 		"/settings/proxy":                                              {"Proxy defaults</h1>"},
 		"/settings":                                                    {`href="/settings/proxy"`},
@@ -108,6 +126,11 @@ func TestApplicationPages(t *testing.T) {
 	}
 	if body := b.do(http.MethodGet, "/applications/docs", nil).Body.String(); strings.Contains(body, "Secrets") || strings.Contains(body, "/docs/restart") {
 		t.Error("a static site has service controls")
+	} else if strings.Contains(body, "API tokens") || strings.Contains(body, "/restart") {
+		t.Error("a static site offers restarts")
+	}
+	if body := b.do(http.MethodGet, "/applications/shop?tab=deploy&action=revoke-key&id=9", nil).Body.String(); strings.Contains(body, "<dialog") {
+		t.Error("an unknown key can be revoked")
 	}
 	if body := b.do(http.MethodGet, "/applications/shop/proxy", nil).Body.String(); strings.Contains(body, "brotli") {
 		t.Error("Brotli is offered, but Caddy's package cannot use it")

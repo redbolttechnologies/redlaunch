@@ -119,7 +119,7 @@ func (s *Service) changeEnvironment(ctx context.Context, name string, secret boo
 	if !found {
 		return fmt.Errorf("the user %s does not exist", UserName(a.Name))
 	}
-	if err := s.writeEnvironment(a.Name, file, changed, user.gid); err != nil {
+	if err := s.writePrivate(a.Name, file, changed, user.gid); err != nil {
 		return err
 	}
 	return s.config.Store.TouchApplication(ctx, a.ID)
@@ -133,9 +133,9 @@ func (s *Service) readEnvironment(name, file string) (string, error) {
 	return string(contents), nil
 }
 
-// writeEnvironment replaces a file that only root and the application's group
-// can read.
-func (s *Service) writeEnvironment(name, file, contents string, gid int) error {
+// writePrivate replaces a file that only root and the application's group can
+// read.
+func (s *Service) writePrivate(name, file, contents string, gid int) error {
 	path := s.path(filepath.Join(directory(name), file))
 	if err := system.WriteFile(path, contents, 0o640); err != nil {
 		return fmt.Errorf("write %s: %w", file, err)

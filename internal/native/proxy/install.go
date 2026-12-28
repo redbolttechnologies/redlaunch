@@ -105,7 +105,7 @@ func (s *Service) addRepository(ctx context.Context) error {
 
 func (s *Service) installPackage(ctx context.Context) error {
 	if _, err := s.config.Runner.Run(ctx, "apt-get", "-o", "DPkg::Lock::Timeout=120", "-o", "Dpkg::Options::=--force-confold",
-		"install", "-y", "--no-install-recommends", "caddy"); err != nil {
+		"install", "-y", "--no-install-recommends", "caddy", "rsync"); err != nil {
 		return fmt.Errorf("install Caddy: %w", err)
 	}
 	return nil

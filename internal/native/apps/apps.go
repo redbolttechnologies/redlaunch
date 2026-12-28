@@ -18,6 +18,7 @@ import (
 
 	"redlaunch/internal/native/store"
 	"redlaunch/internal/native/system"
+	"redlaunch/internal/sshkeys"
 )
 
 // The application types.
@@ -52,6 +53,9 @@ type Store interface {
 	TouchApplication(ctx context.Context, id int64) error
 	DeleteApplication(ctx context.Context, id int64) error
 	RuntimeLines(context.Context) ([]store.RuntimeLine, error)
+	SSHKeys(ctx context.Context, applicationID int64) ([]store.SSHKey, error)
+	CreateSSHKey(context.Context, store.SSHKey) (store.SSHKey, error)
+	DeleteSSHKey(ctx context.Context, applicationID, id int64) error
 }
 
 // Runner executes commands. Copy writes the output while the command runs.
@@ -71,6 +75,8 @@ type Config struct {
 	Store  Store
 	Runner Runner
 	Proxy  Proxy
+	// Keys creates SSH keys. The default uses ssh-keygen.
+	Keys sshkeys.Generator
 	// Root prefixes every file path, for tests.
 	Root     string
 	Chown    func(path string, uid, gid int) error
@@ -93,6 +99,9 @@ type Service struct {
 func New(config Config) (*Service, error) {
 	if config.Store == nil || config.Runner == nil || config.Proxy == nil {
 		return nil, errors.New("application service requires a store, a command runner, and a proxy")
+	}
+	if config.Keys == nil {
+		config.Keys = sshkeys.CommandGenerator{}
 	}
 	if config.Chown == nil {
 		config.Chown = os.Lchown
@@ -275,10 +284,13 @@ func (s *Service) ensure(ctx context.Context, a store.Application) error {
 	}
 	for _, name := range []string{variablesFile, secretsFile} {
 		if _, err := os.Lstat(s.path(filepath.Join(folder, name))); errors.Is(err, fs.ErrNotExist) {
-			if err := s.writeEnvironment(a.Name, name, "", user.gid); err != nil {
+			if err := s.writePrivate(a.Name, name, "", user.gid); err != nil {
 				return err
 			}
 		}
+	}
+	if err := s.writeAccess(ctx, a); err != nil {
+		return err
 	}
 	if a.Type == TypeStatic {
 		return s.syncStatic(ctx)
@@ -321,10 +333,16 @@ func (s *Service) remove(ctx context.Context, a store.Application, deleteFiles b
 			_, _ = s.config.Runner.Run(ctx, "systemctl", "reset-failed", unitName(a.Name))
 		}
 	}
+	folder := s.path(directory(a.Name))
+	// Nobody can sign in again while the user's processes are being ended.
+	for _, name := range accessFiles {
+		if err := os.RemoveAll(filepath.Join(folder, name)); err != nil {
+			return fmt.Errorf("remove the SSH access: %w", err)
+		}
+	}
 	if err := s.removeUser(ctx, UserName(a.Name)); err != nil {
 		return err
 	}
-	folder := s.path(directory(a.Name))
 	if deleteFiles {
 		if err := os.RemoveAll(folder); err != nil {
 			return fmt.Errorf("delete the files: %w", err)

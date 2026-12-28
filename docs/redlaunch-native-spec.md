@@ -1,7 +1,7 @@
 # Spec: Redlaunch Native
 
-**Status:** Accepted. Phases 0 to 3 are complete, and phase 4 is
-in progress. Databases and MCP do not exist yet. See the
+**Status:** Accepted. Phases 0 to 4 are complete. Databases and MCP
+do not exist yet. See the
 [operator guide](redlaunch-native.md) for what is available.
 
 Redlaunch Native is a small control panel for a single Linux VPS that does not
@@ -228,6 +228,9 @@ Unlike Redlaunch, there is no shared deploy account. Each key belongs to one
 application and logs in as that application's user, with no `sudo` rights. The
 private key is shown once and never stored. Revoking a key removes its line from
 `authorized_keys` and preserves lines the panel does not manage.
+
+The user's home is the application directory. It and the SSH files in it belong to
+root, so an application cannot give itself access.
 
 ## Databases
 

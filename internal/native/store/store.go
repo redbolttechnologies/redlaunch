@@ -85,6 +85,27 @@ var migrations = []string{
 	);
 	-- The row without an application holds the server's defaults.
 	CREATE UNIQUE INDEX proxy_settings_default ON proxy_settings (application_id IS NULL) WHERE application_id IS NULL;`,
+	`CREATE TABLE ssh_keys (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		application_id INTEGER NOT NULL REFERENCES applications (id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		public_key TEXT NOT NULL,
+		fingerprint TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	);
+	CREATE TABLE api_tokens (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		display_name TEXT NOT NULL,
+		prefix TEXT NOT NULL,
+		token_hash BLOB NOT NULL UNIQUE,
+		application_id INTEGER REFERENCES applications (id) ON DELETE CASCADE,
+		scope TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		expires_at TEXT,
+		last_used_at TEXT,
+		-- Only a server-wide token has no application.
+		CHECK ((scope = 'manage') = (application_id IS NULL))
+	);`,
 }
 
 // Open opens the database, creating and migrating it when necessary.

@@ -23,10 +23,10 @@ func TestRouteAndProxyChanges(t *testing.T) {
 		next string
 	}{
 		// The port and the application never come from the form.
-		{"/applications/shop/routes", url.Values{"host": {"a.example.com"}, "path": {"/x"}, "service_path": {"/"}, "port": {"22"}}, "save {ID:0 ApplicationID:0 Host:a.example.com Path:/x ServicePath:/ Port:20000}", "/applications/shop?done=route&tab=domains"},
-		{"/applications/shop/routes", url.Values{"route_id": {"4"}, "host": {"a.example.com"}}, "save {ID:4 ApplicationID:0 Host:a.example.com Path: ServicePath: Port:20000}", "/applications/shop?done=route&tab=domains"},
-		{"/applications/shop/routes/delete", url.Values{"route_id": {"4"}}, "delete 0 4", "/applications/shop?done=unrouted&tab=domains"},
-		{"/applications/shop/proxy", url.Values{"body_enabled": {"on"}, "body_bytes": {"100"}}, "settings 0 &{Bytes:100}", "/applications/shop?done=proxy&tab=domains"},
+		{"/applications/shop/routes", url.Values{"host": {"a.example.com"}, "path": {"/x"}, "service_path": {"/"}, "port": {"22"}}, "save {ID:0 ApplicationID:1 Host:a.example.com Path:/x ServicePath:/ Port:20000}", "/applications/shop?done=route&tab=domains"},
+		{"/applications/shop/routes", url.Values{"route_id": {"4"}, "host": {"a.example.com"}}, "save {ID:4 ApplicationID:1 Host:a.example.com Path: ServicePath: Port:20000}", "/applications/shop?done=route&tab=domains"},
+		{"/applications/shop/routes/delete", url.Values{"route_id": {"4"}}, "delete 1 4", "/applications/shop?done=unrouted&tab=domains"},
+		{"/applications/shop/proxy", url.Values{"body_enabled": {"on"}, "body_bytes": {"100"}}, "settings 1 &{Bytes:100}", "/applications/shop?done=proxy&tab=domains"},
 		{"/settings/proxy", url.Values{}, "settings 0 <nil>", "/settings?saved=proxy"},
 	} {
 		service.calls = nil

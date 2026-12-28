@@ -17,6 +17,7 @@
   </div>
   {{end}}
   {{if .Notice}}<div class="application-notice" role="status">{{.Notice}}</div>{{end}}
+  {{if .Access.NewToken}}{{template "access-new-token" .Access}}{{end}}
   <section class="service-widget" aria-labelledby="public-access-title">
     <header class="service-widget-header">
       <div class="service-widget-heading">
@@ -48,6 +49,7 @@
     </header>
   </section>
   {{template "settings-users" .}}
+  {{template "access-tokens" .Access}}
   <section class="service-widget" aria-labelledby="updates-title">
     <header class="service-widget-header">
       <div class="service-widget-heading">
@@ -59,6 +61,7 @@
   </section>
 </section>
 {{template "user-dialogs" .}}
+{{template "access-dialog" .}}
 {{with .Progress}}{{template "progress" .}}{{end}}
 {{template "layout-end" .}}
 {{end}}

@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"redlaunch/internal/apitokens"
 	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
 	"redlaunch/internal/github"
@@ -151,6 +152,10 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	tokens, err := apitokens.New(database, store.TokenApplications{Store: database})
+	if err != nil {
+		return err
+	}
 	handler, err := web.New(web.Config{
 		Authentication: authentication,
 		Proxy:          proxyService,
@@ -159,6 +164,8 @@ func serve(ctx context.Context, args []string) error {
 		Updater:        updater,
 		Runtimes:       runtimeService,
 		Applications:   applications,
+		Tokens:         tokens,
+		PanelAddress:   address,
 		Logger:         logger,
 	})
 	if err != nil {

@@ -1,0 +1,144 @@
+{{define "access-new-key"}}
+<section class="service-widget" aria-labelledby="new-key-title">
+  <header class="service-widget-header"><div class="service-widget-heading"><h2 id="new-key-title">Save the new SSH key</h2><p>The private key for {{.NewKey.Name}} is shown only once and is not stored on the server.</p></div></header>
+  <div class="service-widget-body application-form">
+    <div class="field">
+      <label for="new-key-private">Private key</label>
+      <textarea id="new-key-private" class="github-actions-secret" rows="8" readonly autocomplete="off" spellcheck="false">{{.NewKey.PrivateKey}}</textarea>
+      <div><button class="button button-secondary" type="button" data-copy-target="new-key-private"><span>Copy private key</span></button></div>
+    </div>
+  </div>
+</section>
+{{end}}
+
+{{define "access-new-token"}}
+<section class="service-widget" aria-labelledby="new-token-title">
+  <header class="service-widget-header"><div class="service-widget-heading"><h2 id="new-token-title">Save the new API token</h2><p>It is shown only once. Store it as a secret of your CI system.</p></div></header>
+  <div class="service-widget-body application-form">
+    <div class="field">
+      <label for="new-token">API token</label>
+      <textarea id="new-token" class="github-actions-technical" rows="2" readonly autocomplete="off" spellcheck="false">{{.NewToken}}</textarea>
+      <div><button class="button button-secondary" type="button" data-copy-target="new-token"><span>Copy token</span></button></div>
+    </div>
+  </div>
+</section>
+{{end}}
+
+{{define "access-keys"}}
+{{$access := .}}
+<section class="service-widget" aria-labelledby="keys-title">
+  <header class="service-widget-header">
+    <div class="service-widget-heading"><h2 id="keys-title">SSH keys</h2><p>Sign in as <code>{{.User}}</code> to upload files and run commands. The user has no access to other applications.</p></div>
+    <div class="service-widget-header-actions"><a class="button button-primary" href="{{.Link "key" 0}}">Create SSH key</a></div>
+  </header>
+  <div class="service-widget-body">
+    {{if .Keys}}
+    <div class="service-environment-table-wrap">
+      <table class="service-environment-table">
+        <caption class="sr-only">SSH keys of {{.Application}}</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col">Fingerprint</th><th scope="col">Created</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {{range .Keys}}
+          <tr>
+            <th scope="row">{{.Name}}</th>
+            <td><code>{{.Fingerprint}}</code></td>
+            <td><code>{{.CreatedAt.Format "2006-01-02"}}</code></td>
+            <td class="application-environment-actions"><a class="button button-destructive" href="{{$access.Link "revoke-key" .ID}}">Revoke<span class="sr-only"> {{.Name}}</span></a></td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}<p>No SSH keys have been created.</p>{{end}}
+  </div>
+</section>
+{{end}}
+
+{{define "access-tokens"}}
+{{$access := .}}
+<section class="service-widget" aria-labelledby="tokens-title">
+  <header class="service-widget-header">
+    <div class="service-widget-heading"><h2 id="tokens-title">API tokens</h2><p>{{if .Application}}Restart this application, and nothing else.{{else}}Restart every application. Create a token on an application's Deploy tab to limit it to that application.{{end}}</p></div>
+    <div class="service-widget-header-actions"><a class="button button-primary" href="{{.Link "token" 0}}">Create API token</a></div>
+  </header>
+  <div class="service-widget-body">
+    {{if .Tokens}}
+    <div class="service-environment-table-wrap">
+      <table class="service-environment-table">
+        <caption class="sr-only">API tokens</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {{range .Tokens}}
+          <tr>
+            <th scope="row">{{.DisplayName}}</th>
+            <td><code>{{.Prefix}}…</code></td>
+            <td>{{if .ExpiresAt}}<code>{{.ExpiresAt.Format "2006-01-02"}}</code>{{else}}Never{{end}}</td>
+            <td>{{if .LastUsedAt}}{{.LastUsedAt.Format "2006-01-02 15:04"}} UTC{{else}}Never{{end}}</td>
+            <td class="application-environment-actions"><a class="button button-destructive" href="{{$access.Link "revoke-token" .ID}}">Revoke<span class="sr-only"> {{.DisplayName}}</span></a></td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}<p>No API tokens have been created.</p>{{end}}
+  </div>
+</section>
+{{end}}
+
+{{define "access-commands"}}
+<section class="service-widget" aria-labelledby="commands-title">
+  <header class="service-widget-header"><div class="service-widget-heading"><h2 id="commands-title">Deploy from CI</h2><p>{{if eq .Host "YOUR_SERVER"}}Replace <code>YOUR_SERVER</code> with the server's address.{{else}}The commands use the panel's domain as the server's address.{{end}}</p></div></header>
+  <div class="service-widget-body application-form">
+    <div class="field">
+      <label for="known-hosts">Known hosts</label>
+      {{if .HostKeys}}
+      <textarea id="known-hosts" class="github-actions-technical" rows="3" readonly autocomplete="off" spellcheck="false">{{range .HostKeys}}{{$.Host}} {{.PublicKey}}
+{{end}}</textarea>
+      <span class="field-help">Save it as <code>~/.ssh/known_hosts</code> in the CI job, so that it connects only to this server.</span>
+      <div><button class="button button-secondary" type="button" data-copy-target="known-hosts"><span>Copy known hosts</span></button></div>
+      {{else}}<p id="known-hosts">No SSH server was found on this server. Install the package <code>openssh-server</code>.</p>{{end}}
+    </div>
+    <div class="field">
+      <label for="deploy-commands">Commands</label>
+      <textarea id="deploy-commands" class="github-actions-technical" rows="{{if .RestartCommand}}4{{else}}2{{end}}" readonly autocomplete="off" spellcheck="false">{{.UploadCommand}}
+{{.RestartCommand}}</textarea>
+      <span class="field-help">Uploads the directory <code>dist</code> and removes files that are not in it.{{if .RestartCommand}} Then restarts the application with the API token in <code>$REDLAUNCH_TOKEN</code>.{{end}}</span>
+      <div><button class="button button-secondary" type="button" data-copy-target="deploy-commands"><span>Copy commands</span></button></div>
+    </div>
+  </div>
+</section>
+{{end}}
+
+{{define "access-dialog"}}
+{{$access := .Access}}
+{{with $access.Dialog}}
+<dialog class="application-dialog" data-user-dialog="access" open aria-modal="true" aria-labelledby="access-dialog-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div>
+      {{if eq .Action "key"}}<h2 id="access-dialog-title">Create SSH key</h2>
+      {{else if eq .Action "token"}}<h2 id="access-dialog-title">Create API token</h2>
+      {{else if eq .Action "revoke-key"}}<h2 id="access-dialog-title">Revoke SSH key</h2><p>Nobody can sign in with {{.Name}} anymore. Open sessions are not closed.</p>
+      {{else}}<h2 id="access-dialog-title">Revoke API token</h2><p>Systems that use {{.Name}} lose access immediately.</p>{{end}}
+    </div></header>
+    <form class="application-form" method="post" action="{{$access.Path}}/{{if eq .Action "key"}}ssh-keys{{else if eq .Action "revoke-key"}}ssh-keys/revoke{{else if eq .Action "token"}}api-tokens{{else}}api-tokens/revoke{{end}}">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      {{if .Error}}<div class="application-alert application-dialog-alert" role="alert">{{.Error}}</div>{{end}}
+      {{if or (eq .Action "key") (eq .Action "token")}}
+      <div class="field"><label for="access-label">Name</label><input id="access-label" name="label" type="text" value="{{.Name}}" maxlength="100" autocomplete="off" placeholder="GitHub Actions" required></div>
+      {{else}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
+      {{if eq .Action "token"}}
+      <div class="field"><label for="access-expires">Expires after</label>
+        <select id="access-expires" name="expires">
+          {{$expires := .Expires}}
+          {{range $days := $access.Lifetimes}}<option value="{{$days}}"{{if eq $days $expires}} selected{{end}}>{{if eq $days "never"}}Never{{else}}{{$days}} days{{end}}</option>
+          {{end}}
+        </select>
+      </div>
+      {{end}}
+      <footer class="application-form-actions"><a class="button button-secondary" href="{{$access.Link "" 0}}" data-user-close>Cancel</a>
+        {{if or (eq .Action "key") (eq .Action "token")}}<button class="button button-primary" type="submit">Create</button>{{else}}<button class="button button-destructive" type="submit">Revoke</button>{{end}}</footer>
+    </form>
+  </div>
+</dialog>
+{{end}}
+{{end}}

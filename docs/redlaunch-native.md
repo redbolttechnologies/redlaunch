@@ -123,7 +123,56 @@ gets an HTTPS certificate by itself.
 
 If Caddy does not accept a change, the previous configuration stays active.
 
-Deleting an application removes its service, domains, and user. Its files are deleted only
+### Deploy
+
+The panel does not build anything. Upload the finished files over SSH, then
+restart the application. The **Deploy** tab contains everything for this,
+including the exact commands:
+
+- **SSH keys** sign in as the application's user, such as `app-shop`, without
+  `sudo` rights. The private key is shown once.
+- **API tokens** restart that application, and nothing else. A token created in
+  **Settings** can restart every application. Tokens are shown once.
+
+A GitHub Actions job for an application `shop`, with the private key, the known
+hosts, and the token saved as secrets:
+
+```yaml
+- name: Deploy
+  env:
+    SSH_KEY: ${{ secrets.SHOP_SSH_KEY }}
+    KNOWN_HOSTS: ${{ secrets.SHOP_KNOWN_HOSTS }}
+    REDLAUNCH_TOKEN: ${{ secrets.SHOP_TOKEN }}
+  run: |
+    install -d -m 700 ~/.ssh
+    (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519)
+    printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+    rsync -rlpt --delete --chmod=D755,Fu=rwX,Fgo=rX ./dist/ app-shop@203.0.113.10:app/
+    printf 'header = "Authorization: Bearer %s"' "$REDLAUNCH_TOKEN" |
+      ssh app-shop@203.0.113.10 'curl -sS --fail-with-body -K - -X POST http://127.0.0.1:8080/api/v1/applications/shop/restart'
+```
+
+- `--delete` removes files that are no longer part of the upload. Keep everything
+  the application writes in `data/`.
+- The restart also starts a stopped application. It fails if the application does
+  not keep running; the reason is in its **Logs** tab.
+- If the panel has a domain, the job can call
+  `https://<panel domain>/api/v1/applications/shop/restart` directly.
+- Static sites need no restart, so they need no token.
+- Commands run over SSH use the selected runtime, for example
+  `ssh app-shop@203.0.113.10 'cd app && bun install'`. Tools keep their caches in
+  `data/`, because the home directory itself is read-only.
+- The application's variables are not set in SSH sessions. A migration can load
+  them first: `set -a; . ~/vars.env; . ~/secrets.env; set +a`.
+- The server needs `openssh-server`. If its configuration limits users with
+  `AllowUsers` or `AllowGroups`, add the application's user there.
+- Keys added to `~/.ssh/authorized_keys` by hand, as root, are kept. Revoking a
+  key does not close sessions that are already open.
+
+### Delete
+
+Deleting an application removes its service, domains, SSH keys, API tokens, and
+user. Its files are deleted only
 if you select that; otherwise they stay in place and belong to root.
 
 ## Google sign-in

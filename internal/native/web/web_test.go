@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"redlaunch/internal/apitokens"
 	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
 	"redlaunch/internal/metrics"
@@ -144,6 +145,7 @@ func (f *fakeRuntimes) Progress() (job.Progress, bool) {
 }
 
 type browser struct {
+	tokens       *apitokens.Service
 	applications *fakeApplications
 	runtimes     *fakeRuntimes
 	updater      *fakeUpdater
@@ -172,7 +174,15 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 		t.Fatal(err)
 	}
 	updater, installed, applications := &fakeUpdater{}, &fakeRuntimes{}, &fakeApplications{}
-	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Applications: applications, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	// The applications are fake, but a token needs a real one.
+	if _, err := database.CreateApplication(t.Context(), store.Application{Name: "shop", Type: "service", Port: 20000}); err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := apitokens.New(database, store.TokenApplications{Store: database})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Applications: applications, Tokens: tokens, PanelAddress: "127.0.0.1:8080", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +190,7 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &browser{applications: applications, updater: updater, runtimes: installed, t: t, handler: routes, host: "localhost:8080", cookies: map[string]*http.Cookie{}}
+	return &browser{tokens: tokens, applications: applications, updater: updater, runtimes: installed, t: t, handler: routes, host: "localhost:8080", cookies: map[string]*http.Cookie{}}
 }
 
 func (b *browser) do(method, path string, form url.Values) *httptest.ResponseRecorder {

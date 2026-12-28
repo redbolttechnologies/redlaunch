@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"redlaunch/internal/application"
 	"redlaunch/internal/native/apps"
 	"redlaunch/internal/native/runtimes"
 	"redlaunch/internal/native/store"
@@ -31,6 +32,10 @@ type Applications interface {
 	Sandbox(context.Context) (apps.Sandbox, error)
 	Logs(ctx context.Context, name string) ([]string, error)
 	WriteLogs(ctx context.Context, name string, output io.Writer) error
+	SSHKeys(ctx context.Context, name string) ([]store.SSHKey, error)
+	CreateSSHKey(ctx context.Context, name, label string) (apps.NewSSHKey, error)
+	RevokeSSHKey(ctx context.Context, name string, id int64) error
+	HostKeys() ([]application.SSHHostKey, error)
 }
 
 // applicationForm contains the submitted or saved settings.
@@ -170,7 +175,7 @@ func (h *Handler) applicationPage(w http.ResponseWriter, r *http.Request) {
 	case "delete-variable":
 		view.Dialog = &applicationDialog{Action: "delete-variable", Secret: secret, Key: key}
 	}
-	h.writeApplication(w, r, http.StatusOK, page{Notice: applicationNotices[query.Get("done")]}, view)
+	h.writeApplication(w, r, http.StatusOK, page{Notice: applicationNotices[query.Get("done")], Access: requestedAccess(r)}, view)
 }
 
 func (h *Handler) writeApplication(w http.ResponseWriter, r *http.Request, status int, data page, view applicationPage) {
@@ -213,7 +218,11 @@ func (h *Handler) writeApplication(w http.ResponseWriter, r *http.Request, statu
 			dialog.Route = view.Routes[position]
 		}
 	}
-	tabs := []string{"overview", "domains", "settings"}
+	if data.Access, err = h.loadAccess(r.Context(), data.Access, view.Overview); err != nil {
+		h.fail(w, "read SSH keys and API tokens", err)
+		return
+	}
+	tabs := []string{"overview", "domains", "deploy", "settings"}
 	if view.Type == apps.TypeService {
 		tabs = append(tabs, "variables", "secrets", "logs")
 		if view.Logs, err = h.applications.Logs(r.Context(), name); err != nil {
