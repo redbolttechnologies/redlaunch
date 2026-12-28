@@ -121,12 +121,13 @@ func (f *fakeRuntimes) Progress() (job.Progress, bool) {
 }
 
 type browser struct {
-	runtimes *fakeRuntimes
-	updater  *fakeUpdater
-	t        *testing.T
-	handler  http.Handler
-	host     string
-	cookies  map[string]*http.Cookie
+	applications *fakeApplications
+	runtimes     *fakeRuntimes
+	updater      *fakeUpdater
+	t            *testing.T
+	handler      http.Handler
+	host         string
+	cookies      map[string]*http.Cookie
 }
 
 func newBrowser(t *testing.T, service *fakeProxy) *browser {
@@ -147,8 +148,8 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updater, installed := &fakeUpdater{}, &fakeRuntimes{}
-	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	updater, installed, applications := &fakeUpdater{}, &fakeRuntimes{}, &fakeApplications{}
+	handler, err := New(Config{Authentication: authentication, Proxy: service, Metrics: fakeMetrics{}, Users: accounts, Updater: updater, Runtimes: installed, Applications: applications, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +157,7 @@ func newBrowser(t *testing.T, service *fakeProxy) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &browser{updater: updater, runtimes: installed, t: t, handler: routes, host: "localhost:8080", cookies: map[string]*http.Cookie{}}
+	return &browser{applications: applications, updater: updater, runtimes: installed, t: t, handler: routes, host: "localhost:8080", cookies: map[string]*http.Cookie{}}
 }
 
 func (b *browser) do(method, path string, form url.Values) *httptest.ResponseRecorder {
@@ -204,7 +205,7 @@ func TestNewRequiresAuthentication(t *testing.T) {
 
 func TestEveryPageRequiresSignIn(t *testing.T) {
 	b := newBrowser(t, &fakeProxy{installed: true})
-	for _, path := range []string{"/", "/setup", "/setup/status", "/dashboard", "/dashboard/metrics", "/settings", "/settings/update", "/settings/update/check", "/settings/update/status", "/runtimes", "/runtimes/progress", "/runtimes/progress/status", "/unknown"} {
+	for _, path := range []string{"/", "/setup", "/setup/status", "/dashboard", "/dashboard/metrics", "/settings", "/settings/update", "/settings/update/check", "/settings/update/status", "/runtimes", "/runtimes/progress", "/runtimes/progress/status", "/applications", "/applications/new", "/applications/shop", "/unknown"} {
 		response := b.do(http.MethodGet, path, nil)
 		if response.Code != http.StatusSeeOther || !strings.HasPrefix(response.Header().Get("Location"), "/login") {
 			t.Errorf("%s: status %d, location %q", path, response.Code, response.Header().Get("Location"))

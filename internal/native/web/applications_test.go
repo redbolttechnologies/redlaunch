@@ -1,0 +1,143 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"redlaunch/internal/native/apps"
+	"redlaunch/internal/native/envfile"
+	"redlaunch/internal/native/store"
+)
+
+type fakeApplications struct {
+	calls []string
+	err   error
+}
+
+func (f *fakeApplications) call(format string, args ...any) error {
+	f.calls = append(f.calls, fmt.Sprintf(format, args...))
+	return f.err
+}
+func (f *fakeApplications) List(context.Context) ([]apps.Overview, error) {
+	return []apps.Overview{
+		{Application: store.Application{Name: "docs", Type: "static", Port: 20001}},
+		{Application: store.Application{Name: "shop", Type: "service", Command: `./shop "<b>"`, Runtime: "go", Line: "1.26", Port: 20000}, State: "running", NeedsRestart: true},
+	}, nil
+}
+func (f *fakeApplications) Get(ctx context.Context, name string) (apps.Overview, error) {
+	all, _ := f.List(ctx)
+	for _, a := range all {
+		if a.Name == name {
+			return a, nil
+		}
+	}
+	return apps.Overview{}, store.ErrApplicationNotFound
+}
+func (f *fakeApplications) Create(_ context.Context, name, kind string, input apps.Input) (store.Application, error) {
+	return store.Application{Name: name}, f.call("create %s %s %+v", name, kind, input)
+}
+func (f *fakeApplications) Update(_ context.Context, name string, input apps.Input) error {
+	return f.call("update %s %+v", name, input)
+}
+func (f *fakeApplications) Delete(_ context.Context, name string, files bool) error {
+	return f.call("delete %s %t", name, files)
+}
+func (f *fakeApplications) Restart(_ context.Context, name string) error {
+	return f.call("restart %s", name)
+}
+func (f *fakeApplications) Stop(_ context.Context, name string) error { return f.call("stop %s", name) }
+func (f *fakeApplications) Environment(context.Context, string) (apps.Environment, error) {
+	return apps.Environment{Variables: []envfile.Variable{{Name: "MODE", Value: "<i>x</i>"}}, Secrets: []string{"TOKEN"}}, nil
+}
+func (f *fakeApplications) SetVariable(_ context.Context, name string, secret bool, original, key, value string) error {
+	return f.call("set %s %t %s %s %s", name, secret, original, key, value)
+}
+func (f *fakeApplications) DeleteVariable(_ context.Context, name string, secret bool, key string) error {
+	return f.call("unset %s %t %s", name, secret, key)
+}
+func (f *fakeApplications) Sandbox(context.Context) (apps.Sandbox, error) {
+	return apps.Sandbox{Missing: []string{"ProtectProc"}}, nil
+}
+
+func TestApplicationPages(t *testing.T) {
+	b := newBrowser(t, &fakeProxy{installed: true})
+	b.signIn()
+	for path, wants := range map[string][]string{
+		"/applications":                                                {"127.0.0.1:20000", "Restart needed", "<code>ProtectProc</code>", "Static files"},
+		"/applications/new?type=service":                               {`<option value="go/1.26">Go 1.26</option>`, "Start command"},
+		"/applications/new?type=static":                                {"Single-page application"},
+		"/applications/shop":                                           {"app-shop", "/srv/redlaunch/applications/shop/app", "&lt;i&gt;x&lt;/i&gt;", "TOKEN", `<option value="go/1.26" selected>`, "&lt;b&gt;"},
+		"/applications/shop?tab=variables&action=edit&name=MODE":       {"Edit variable</h2>", `spellcheck="false">&lt;i&gt;x&lt;/i&gt;</textarea>`},
+		"/applications/shop?tab=secrets&action=edit&name=TOKEN":        {"Replace secret</h2>", `spellcheck="false"></textarea>`},
+		"/applications/shop?tab=secrets&action=delete-variable&name=T": {"Delete secret</h2>"},
+		"/applications/shop?tab=settings&action=delete":                {"Delete shop</h2>", "Also delete all files"},
+		"/runtimes": {`Used by <a href="/applications/shop">shop</a>`, "Restart applications"},
+	} {
+		body := b.do(http.MethodGet, path, nil).Body.String()
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+		if strings.Contains(body, "<i>x") || strings.Contains(body, "<b>") {
+			t.Errorf("%s contains unescaped values", path)
+		}
+	}
+	if body := b.do(http.MethodGet, "/applications/docs", nil).Body.String(); strings.Contains(body, "Secrets") || strings.Contains(body, "/docs/restart") {
+		t.Error("a static site has service controls")
+	}
+	if response := b.do(http.MethodGet, "/applications/missing", nil); response.Code != http.StatusNotFound {
+		t.Errorf("missing application: status %d", response.Code)
+	}
+}
+
+func TestApplicationChanges(t *testing.T) {
+	b := newBrowser(t, &fakeProxy{installed: true})
+	b.signIn()
+	token := b.token("/applications/new")
+	for _, test := range []struct {
+		path string
+		form url.Values
+		call string
+		next string
+	}{
+		{"/applications", url.Values{"name": {"shop"}, "type": {"service"}, "command": {"./x"}, "runtime": {"go/1.26"}}, "create shop service {Command:./x Runtime:go Line:1.26 Fallback:false}", "/applications/shop?done=created&tab=overview"},
+		{"/applications/shop/settings", url.Values{"command": {"./y"}, "runtime": {""}}, "update shop {Command:./y Runtime: Line: Fallback:false}", "/applications/shop?done=saved&tab=settings"},
+		{"/applications/shop/restart", url.Values{}, "restart shop", "/applications/shop?done=started&tab=overview"},
+		{"/applications/shop/stop", url.Values{}, "stop shop", "/applications/shop?done=stopped&tab=overview"},
+		{"/applications/shop/delete", url.Values{}, "delete shop false", "/applications?done=kept"},
+		{"/applications/shop/delete", url.Values{"files": {"delete"}}, "delete shop true", "/applications?done=deleted"},
+		{"/applications/shop/variables", url.Values{"kind": {"secret"}, "key": {"A"}, "value": {"b"}}, "set shop true  A b", "/applications/shop?done=variable&tab=secrets"},
+		{"/applications/shop/variables/delete", url.Values{"kind": {"variable"}, "key": {"A"}}, "unset shop false A", "/applications/shop?done=variable&tab=variables"},
+		{"/runtimes/restart", url.Values{"runtime": {"go"}, "line": {"1.26"}}, "restart shop", "/runtimes?done=restarted"},
+	} {
+		b.applications.calls = nil
+		if response := b.do(http.MethodPost, test.path, test.form); response.Code != http.StatusForbidden || len(b.applications.calls) != 0 {
+			t.Errorf("%s accepted a forged request", test.path)
+		}
+		test.form.Set("csrf_token", token)
+		response := b.do(http.MethodPost, test.path, test.form)
+		if response.Code != http.StatusSeeOther || response.Header().Get("Location") != test.next || strings.Join(b.applications.calls, ",") != test.call {
+			t.Errorf("%s: status %d, location %q, calls %q", test.path, response.Code, response.Header().Get("Location"), b.applications.calls)
+		}
+	}
+	for err, status := range map[error]int{&apps.InputError{Message: "Not <allowed>."}: 400, apps.ErrStopped: 409, errors.New("hidden detail"): 500} {
+		b.applications.err = err
+		for path, form := range map[string]url.Values{"/applications": {"type": {"service"}, "command": {"kept input"}}, "/applications/shop/settings": {"command": {"kept input"}}, "/applications/shop/restart": {}, "/applications/shop/delete": {}, "/applications/shop/variables": {"kind": {"secret"}, "key": {"A"}, "value": {"hidden detail"}}} {
+			form.Set("csrf_token", token)
+			response := b.do(http.MethodPost, path, form)
+			body := response.Body.String()
+			if response.Code != status || strings.Contains(body, "hidden detail") || strings.Contains(body, "<allowed>") {
+				t.Errorf("%s with %v: status %d", path, err, response.Code)
+			}
+			if form.Has("command") && !strings.Contains(body, `value="kept input"`) {
+				t.Errorf("%s lost the input", path)
+			}
+		}
+	}
+}

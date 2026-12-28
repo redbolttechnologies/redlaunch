@@ -51,6 +51,13 @@ var (
 	ErrNoPrevious = errors.New("no previous build is available")
 )
 
+// InUseError means applications still need the version line.
+type InUseError struct{ Applications []string }
+
+func (e *InUseError) Error() string {
+	return "this runtime version is used by " + strings.Join(e.Applications, ", ")
+}
+
 // CommandExistsError means a default command would replace a foreign file.
 type CommandExistsError struct{ Path string }
 
@@ -72,6 +79,8 @@ type Runtime struct {
 	// check runs the runtime once and prints its version.
 	check []string
 	env   []string
+	// home names the variable that contains the build's directory.
+	home string
 }
 
 // All lists the supported runtimes in display order.
@@ -80,12 +89,12 @@ var All = []Runtime{
 		commands: map[string]string{"bun": "bun", "bunx": "bun"},
 		check:    []string{"bun", "--version"}},
 	{ID: "dotnet", Name: ".NET SDK", Source: "Microsoft",
-		commands: map[string]string{"dotnet": "dotnet"},
-		check:    []string{"dotnet", "--version"},
-		env:      []string{"DOTNET_CLI_HOME=/tmp", "DOTNET_NOLOGO=1", "DOTNET_CLI_TELEMETRY_OPTOUT=1"}},
+		commands: map[string]string{"dotnet": "dotnet"}, home: "DOTNET_ROOT",
+		check: []string{"dotnet", "--version"},
+		env:   []string{"DOTNET_CLI_HOME=/tmp", "DOTNET_NOLOGO=1", "DOTNET_CLI_TELEMETRY_OPTOUT=1"}},
 	{ID: "jdk", Name: "JDK", Source: "Eclipse Temurin by Adoptium", strip: 1,
-		commands: binaries("java", "javac", "jar", "javadoc", "jcmd", "jshell", "jstack", "keytool"),
-		check:    []string{"bin/java", "--version"}},
+		commands: binaries("java", "javac", "jar", "javadoc", "jcmd", "jshell", "jstack", "keytool"), home: "JAVA_HOME",
+		check: []string{"bin/java", "--version"}},
 	{ID: "python", Name: "Python", Source: "python-build-standalone by Astral, because python.org has no Linux builds", strip: 1,
 		commands: binaries("python", "python3", "pip", "pip3"),
 		// These modules depend on bundled libraries.
@@ -120,6 +129,8 @@ type Store interface {
 	SetDefaultRuntime(ctx context.Context, runtime, line string) error
 	RuntimeCatalog(ctx context.Context, runtime string) (store.RuntimeCatalog, error)
 	SaveRuntimeCatalog(context.Context, store.RuntimeCatalog) error
+	// RuntimeApplications returns the applications that use a line.
+	RuntimeApplications(ctx context.Context, runtime, line string) ([]string, error)
 }
 
 // Service manages the installed runtimes.
@@ -561,9 +572,18 @@ func (s *Service) ClearDefault(ctx context.Context, id, name string) error {
 	})
 }
 
-// Remove deletes a version line with all its builds.
+// Remove deletes a version line with all its builds, unless an application uses
+// it.
 func (s *Service) Remove(ctx context.Context, id, name string) error {
 	return s.change(ctx, id, name, func(ctx context.Context, runtime Runtime, line store.RuntimeLine) error {
+		users, err := s.store.RuntimeApplications(ctx, id, name)
+		if err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return &InUseError{Applications: users}
+		}
+		// The database also refuses to delete a line that is in use.
 		if err := s.store.DeleteRuntimeLine(ctx, id, name); err != nil {
 			return err
 		}
@@ -749,4 +769,34 @@ func replaceLink(target, path string) error {
 		return err
 	}
 	return os.Rename(temporary, path)
+}
+
+// Commands returns the command names of a runtime and the files they run in the
+// current build of a line.
+func Commands(id, line string) map[string]string {
+	runtime, err := find(id)
+	if err != nil {
+		return nil
+	}
+	result := map[string]string{}
+	for command, file := range runtime.commands {
+		result[command] = filepath.Join(Directory, id, line, currentLink, file)
+	}
+	return result
+}
+
+// Environment returns the variables programs need to find the current build of
+// a line. The PATH ends with the system's directories.
+func Environment(id, line string) []string {
+	const systemPath = "/usr/local/bin:/usr/bin:/bin"
+	runtime, err := find(id)
+	if err != nil {
+		return []string{"PATH=" + systemPath}
+	}
+	build := filepath.Join(Directory, id, line, currentLink)
+	result := []string{"PATH=" + filepath.Dir(filepath.Join(build, runtime.check[0])) + ":" + systemPath}
+	if runtime.home != "" {
+		result = append(result, runtime.home+"="+build)
+	}
+	return result
 }

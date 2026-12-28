@@ -431,3 +431,31 @@ func TestRedirectsStayOnOfficialServers(t *testing.T) {
 		t.Fatal("a redirect to another server was accepted")
 	}
 }
+
+func TestRuntimeInUseIsKept(t *testing.T) {
+	f := newFixture(t)
+	database := f.store.(*store.Store)
+	if err := database.SaveRuntimeLine(t.Context(), store.RuntimeLine{Runtime: "go", Line: "1.27", Version: "1.27.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.CreateApplication(t.Context(), store.Application{Name: "shop", Type: "service", Runtime: "go", Line: "1.27", Port: 20000}); err != nil {
+		t.Fatal(err)
+	}
+	var inUse *InUseError
+	if err := f.Remove(t.Context(), "go", "1.27"); !errors.As(err, &inUse) || inUse.Applications[0] != "shop" {
+		t.Fatalf("remove = %v", err)
+	}
+	if _, err := f.installed(t.Context(), "go", "1.27"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEnvironment(t *testing.T) {
+	const build = "/opt/redlaunch-native/runtimes/jdk/25/current"
+	if got := strings.Join(Environment("jdk", "25"), " "); got != "PATH="+build+"/bin:/usr/local/bin:/usr/bin:/bin JAVA_HOME="+build {
+		t.Fatalf("environment = %s", got)
+	}
+	if got := Commands("jdk", "25")["java"]; got != build+"/bin/java" {
+		t.Fatalf("java = %s", got)
+	}
+}

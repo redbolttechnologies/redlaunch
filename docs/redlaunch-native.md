@@ -2,7 +2,7 @@
 
 Redlaunch Native is a control panel for one Linux VPS without Docker. It is in
 development. This guide covers what works today: installation, Caddy, sign-in,
-server metrics, language runtimes, users, and updates. The
+server metrics, applications, language runtimes, users, and updates. The
 [spec](redlaunch-native-spec.md) describes what is planned.
 
 > **Access to the panel is equivalent to root access.** It runs as root, because
@@ -66,6 +66,45 @@ Several versions can be installed side by side.
 
 Each runtime takes between 100 MB and 1 GB of disk space.
 
+## Applications
+
+**Applications** has two types:
+
+- A **service** is one program that runs in the background. It starts at boot and
+  is started again when it fails.
+- A **static site** is a directory of files served by Caddy, without a program of
+  its own.
+
+Each application gets a Linux user and a directory:
+
+```text
+/srv/redlaunch/applications/<name>/
+  app/          uploaded files
+  data/         files that must survive an upload; the service's HOME
+  vars.env      variables
+  secrets.env   secrets
+```
+
+- **Start command.** It runs in `app/` without a shell, so pipes, `&&`, and
+  variables other than `$PORT` do not work. A command such as `bun` or `java`
+  comes from the selected runtime version. Use `./name` for an uploaded program.
+- **Address.** The panel assigns a port and passes it on as `PORT`. The program
+  must listen on `127.0.0.1` and that port. Every program on the server can reach
+  it there.
+- **Variables and secrets.** Values are passed on exactly as entered. Secrets are
+  never displayed again. The application can read both files but not change them.
+- **Restart.** Settings, variables, and runtime updates take effect with a
+  restart. The panel shows which applications need one.
+- **Isolation.** Applications cannot read each other's files or write outside
+  `app/` and `data/`. If the server does not support an isolation option, the
+  **Applications** page names it.
+- **Static sites.** The files must be readable for every user. Names that start
+  with a dot are not served, except `/.well-known/`. A `404.html` is shown for
+  missing pages.
+
+Deleting an application removes its service and user. Its files are deleted only
+if you select that; otherwise they stay in place and belong to root.
+
 ## Google sign-in
 
 Password sign-in always works. To add Google sign-in, create
@@ -108,13 +147,17 @@ unset PASSWORD
 | `/opt/redlaunch-native/bin` | Current and previous program |
 | `/opt/redlaunch-native/runtimes` | Installed runtimes |
 | `/var/lib/redlaunch-native` | Panel database, session key, and the copy made before the last update |
+| `/srv/redlaunch/applications` | Application files and environment files |
+| `/etc/systemd/system/redlaunch-app-*.service` | Generated application services |
+| `/etc/caddy/redlaunch-static.Caddyfile` | Generated configuration for static sites |
 | `/etc/redlaunch-native.env` | Optional settings |
 
 ## Uninstall
 
 This removes the panel, its data, and all runtimes. Caddy and its last
 configuration stay. Clear the default runtimes in the panel first, or their links
-in `/usr/local/bin` remain:
+in `/usr/local/bin` remain. Applications keep running, so delete them in the
+panel first as well:
 
 ```sh
 systemctl disable --now redlaunch-native redlaunch-native-update

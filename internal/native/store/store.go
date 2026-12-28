@@ -57,6 +57,19 @@ var migrations = []string{
 		attempted_at TEXT NOT NULL,
 		error TEXT NOT NULL
 	);`,
+	`CREATE TABLE applications (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL UNIQUE,
+		type TEXT NOT NULL CHECK (type IN ('service', 'static')),
+		command TEXT NOT NULL,
+		runtime TEXT,
+		line TEXT,
+		port INTEGER NOT NULL UNIQUE,
+		fallback INTEGER NOT NULL DEFAULT 0 CHECK (fallback IN (0, 1)),
+		created_at TEXT NOT NULL,
+		changed_at TEXT NOT NULL,
+		FOREIGN KEY (runtime, line) REFERENCES runtimes (runtime, line)
+	);`,
 }
 
 // Open opens the database, creating and migrating it when necessary.

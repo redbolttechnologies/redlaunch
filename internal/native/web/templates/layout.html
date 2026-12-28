@@ -11,7 +11,8 @@
   <script src="/static/copy.js" defer></script>
   <script src="/static/htmx.min.js" defer></script>
   {{if .Progress}}<script src="/static/setup.js" defer></script>{{end}}
-  {{if or .Removal (eq .Active "settings")}}<script src="/static/users.js" defer></script>{{end}}
+  {{if or .Removal (eq .Active "settings" "applications")}}<script src="/static/users.js" defer></script>{{end}}
+  {{if .Application}}<script src="/static/application-tabs.js" defer></script>{{end}}
 </head>
 <body>
   <div class="app-shell">
@@ -30,6 +31,15 @@
             <path d="m7 15 3-4 3 2 5-6"></path>
           </svg>
           <span>Dashboard</span>
+        </a>
+        <a class="side-menu-item{{if eq .Active "applications"}} side-menu-item-active{{end}}" href="/applications"{{if eq .Active "applications"}} aria-current="page"{{end}}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"></rect>
+            <rect x="14" y="3.5" width="6.5" height="6.5" rx="1"></rect>
+            <rect x="3.5" y="14" width="6.5" height="6.5" rx="1"></rect>
+            <rect x="14" y="14" width="6.5" height="6.5" rx="1"></rect>
+          </svg>
+          <span>Applications</span>
         </a>
         <a class="side-menu-item{{if eq .Active "runtimes"}} side-menu-item-active{{end}}" href="/runtimes"{{if eq .Active "runtimes"}} aria-current="page"{{end}}>
           <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">

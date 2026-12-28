@@ -11,16 +11,7 @@
       <button class="button button-secondary" type="submit">Check for updates</button>
     </form>
   </header>
-  {{if .Error}}
-  <div class="setup-alert" role="alert">
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="9"></circle>
-      <path d="M12 8v4M12 16h.01"></path>
-    </svg>
-    <span>{{.Error}}</span>
-  </div>
-  {{end}}
-  {{if .Notice}}<div class="application-notice" role="status">{{.Notice}}</div>{{end}}
+  {{template "alerts" .}}
   {{range $runtime := .Runtimes}}
   <section class="service-widget" aria-labelledby="runtime-{{.ID}}">
     <header class="service-widget-header">
@@ -50,8 +41,9 @@
           <thead><tr><th scope="col">Version</th><th scope="col">Support</th><th scope="col">Changed</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {{range .Installed}}
+            {{$users := index $.RuntimeUsers (printf "%s/%s" $runtime.ID .Line)}}
             <tr>
-              <th scope="row"><code>{{.Version}}</code>{{if .Default}} <span class="service-status-badge service-status-neutral">Default</span>{{end}}{{if .Update}}<p class="field-help">Update available: {{.Update}}</p>{{end}}{{if and .Previous (ne .Previous .Update)}}<p class="field-help">Previous build: {{.Previous}}</p>{{end}}</th>
+              <th scope="row"><code>{{.Version}}</code>{{if .Default}} <span class="service-status-badge service-status-neutral">Default</span>{{end}}{{if .Update}}<p class="field-help">Update available: {{.Update}}</p>{{end}}{{if and .Previous (ne .Previous .Update)}}<p class="field-help">Previous build: {{.Previous}}</p>{{end}}{{if $users.Names}}<p class="field-help">Used by {{range $i, $name := $users.Names}}{{if $i}}, {{end}}<a href="/applications/{{$name}}">{{$name}}</a>{{end}}</p>{{end}}</th>
               <td class="runtime-date">{{if eq .Support "ended"}}<span class="service-status-badge service-status-warning"><span class="status-dot" aria-hidden="true"></span>No longer updated</span>{{else if eq .Support "ending"}}<span class="service-status-badge service-status-warning"><span class="status-dot" aria-hidden="true"></span>Ends {{.EndsOn}}</span>{{else if .EndsOn}}Until {{.EndsOn}}{{else}}Supported{{end}}</td>
               <td class="runtime-date">{{.ChangedAt.UTC.Format "2006-01-02"}}</td>
               <td class="application-environment-actions">
@@ -61,8 +53,10 @@
                   <input type="hidden" name="line" value="{{.Line}}">
                   {{if .Update}}<button class="button button-primary" type="submit" formaction="/runtimes/install">Update<span class="sr-only"> to {{.Update}}</span></button>{{end}}
                   {{if and .Previous (ne .Previous .Update)}}<button class="button button-secondary" type="submit" formaction="/runtimes/rollback">Roll back<span class="sr-only"> to {{.Previous}}</span></button>{{end}}
+                  {{if $users.Outdated}}<button class="button button-secondary" type="submit" formaction="/runtimes/restart">Restart applications</button>{{end}}
                   {{if .Default}}<button class="button button-secondary" type="submit" formaction="/runtimes/default/clear">Clear default</button>{{else}}<button class="button button-secondary" type="submit" formaction="/runtimes/default">Make default</button>{{end}}
-                  <a class="button button-destructive" href="/runtimes?remove={{$runtime.ID}}&amp;line={{.Line}}">Remove</a>
+                  {{if $users.Names}}<button class="button button-destructive" type="button" disabled title="Applications use this version">Remove<span class="sr-only"> — applications use this version</span></button>
+                  {{else}}<a class="button button-destructive" href="/runtimes?remove={{$runtime.ID}}&amp;line={{.Line}}">Remove</a>{{end}}
                 </form>
               </td>
             </tr>

@@ -1,0 +1,85 @@
+{{define "applications.html"}}
+{{template "layout-start" .}}
+<section class="settings-page">
+  <header class="page-heading">
+    <div class="page-heading-copy">
+      <h1 id="page-title">Applications</h1>
+      <p>Each application runs as its own Linux user.</p>
+    </div>
+    {{if .Applications}}{{template "application-create" .}}{{end}}
+  </header>
+  {{template "alerts" .}}
+  {{if .Sandbox.Missing}}
+  <div class="application-alert application-alert-warning" role="status"><span>This server does not support every isolation option. Applications run without {{range $i, $name := .Sandbox.Missing}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}. File permissions still separate them.</span></div>
+  {{end}}
+  {{if .Applications}}
+  <div class="service-widget services-table-wrap">
+    <table class="services-table">
+      <caption class="sr-only">Applications on this server</caption>
+      <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Runtime</th><th scope="col">Local address</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        {{range .Applications}}
+        <tr>
+          <th scope="row" class="service-table-name"><a class="service-table-name-link" href="/applications/{{.Name}}"><code>{{.Name}}</code></a></th>
+          <td>{{if eq .Type "static"}}Static site{{else}}Service{{end}}</td>
+          <td>{{if .Runtime}}<code>{{.Runtime}} {{.Line}}</code>{{else}}—{{end}}</td>
+          <td><code>127.0.0.1:{{.Port}}</code></td>
+          <td>{{template "application-status" .}}{{if .NeedsRestart}} <span class="service-status-badge service-status-warning"><span class="status-dot" aria-hidden="true"></span>Restart needed</span>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <section class="applications-empty-state" aria-labelledby="applications-empty-title">
+    <div class="applications-empty-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m4 7 8-4 8 4v10l-8 4-8-4V7Z"></path>
+        <path d="m4 7 8 4 8-4M12 11v10"></path>
+      </svg>
+    </div>
+    <div class="applications-empty-copy">
+      <h2 id="applications-empty-title">No applications yet</h2>
+      <p>A service runs a program. A static site serves uploaded files without one.</p>
+    </div>
+    {{template "application-create" .}}
+  </section>
+  {{end}}
+</section>
+{{template "layout-end" .}}
+{{end}}
+
+{{define "application-create"}}
+<div class="service-details-actions" role="group" aria-label="Create application">
+  <a class="button button-secondary" href="/applications/new?type=static">Create static site</a>
+  <a class="button button-primary" href="/applications/new?type=service">Create service</a>
+</div>
+{{end}}
+
+{{define "application-status"}}
+{{- if eq .Type "static"}}<span class="service-status-badge service-status-neutral">Static files</span>
+{{- else if eq .State "running"}}<span class="service-status-badge service-status-running"><span class="status-dot" aria-hidden="true"></span>Running</span>
+{{- else if eq .State "failed"}}<span class="service-status-badge service-status-failed"><span class="status-dot" aria-hidden="true"></span>Failed</span>
+{{- else if eq .State "restarting"}}<span class="service-status-badge service-status-warning"><span class="status-dot" aria-hidden="true"></span>Keeps stopping</span>
+{{- else if eq .State "starting"}}<span class="service-status-badge service-status-warning"><span class="status-dot" aria-hidden="true"></span>Starting</span>
+{{- else}}<span class="service-status-badge service-status-neutral"><span class="status-dot" aria-hidden="true"></span>Stopped</span>{{end -}}
+{{end}}
+
+{{define "alerts"}}
+  {{if .Error}}
+  <div class="setup-alert" role="alert">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"></circle>
+      <path d="M12 8v4M12 16h.01"></path>
+    </svg>
+    <span>{{.Error}}</span>
+  </div>
+  {{end}}
+  {{if .Notice}}<div class="application-notice" role="status">{{.Notice}}</div>{{end}}
+{{end}}
+
+{{define "breadcrumb-separator"}}
+<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <path d="m9 18 6-6-6-6"></path>
+</svg>
+{{end}}

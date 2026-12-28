@@ -143,3 +143,41 @@ func TestRuntimeLines(t *testing.T) {
 		t.Fatalf("lines = %+v, %v", lines, err)
 	}
 }
+
+func TestApplications(t *testing.T) {
+	database := open(t, filepath.Join(t.TempDir(), "panel.db"))
+	if err := database.SaveRuntimeLine(t.Context(), RuntimeLine{Runtime: "go", Line: "1.27", Version: "1.27.1"}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := database.CreateApplication(t.Context(), Application{Name: "shop", Type: "service", Command: "x", Runtime: "go", Line: "1.27", Port: 20000})
+	if err != nil || created.ID == 0 || created.CreatedAt.IsZero() {
+		t.Fatalf("created = %+v, %v", created, err)
+	}
+	if _, err := database.CreateApplication(t.Context(), Application{Name: "shop", Type: "service", Port: 20001}); !errors.Is(err, ErrApplicationExists) {
+		t.Fatalf("duplicate name: %v", err)
+	}
+	for _, invalid := range []Application{{Name: "a", Type: "service", Port: 20000}, {Name: "a", Type: "other", Port: 20001}, {Name: "a", Type: "service", Port: 20001, Runtime: "go", Line: "1.99"}} {
+		if _, err := database.CreateApplication(t.Context(), invalid); err == nil {
+			t.Errorf("%+v was accepted", invalid)
+		}
+	}
+	if names, err := database.RuntimeApplications(t.Context(), "go", "1.27"); err != nil || len(names) != 1 || names[0] != "shop" {
+		t.Fatalf("users = %q, %v", names, err)
+	}
+	if err := database.DeleteRuntimeLine(t.Context(), "go", "1.27"); err == nil {
+		t.Fatal("a runtime in use was deleted")
+	}
+	created.Command, created.Runtime, created.Line = "y", "", ""
+	if err := database.UpdateApplication(t.Context(), created); err != nil {
+		t.Fatal(err)
+	}
+	if updated, err := database.Application(t.Context(), "shop"); err != nil || updated.Command != "y" || updated.Runtime != "" || updated.ChangedAt.Before(created.ChangedAt) {
+		t.Fatalf("updated = %+v, %v", updated, err)
+	}
+	if err := database.DeleteApplication(t.Context(), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.TouchApplication(t.Context(), created.ID); !errors.Is(err, ErrApplicationNotFound) {
+		t.Fatalf("missing application: %v", err)
+	}
+}

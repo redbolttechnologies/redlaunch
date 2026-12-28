@@ -24,6 +24,7 @@ import (
 	"redlaunch/internal/auth"
 	"redlaunch/internal/github"
 	"redlaunch/internal/metrics"
+	"redlaunch/internal/native/apps"
 	"redlaunch/internal/native/install"
 	"redlaunch/internal/native/proxy"
 	"redlaunch/internal/native/runtimes"
@@ -73,6 +74,9 @@ func dispatch(ctx context.Context, args []string, input io.Reader, output io.Wri
 		return install.Host{Runner: system.Commands{}}.WriteUnits(ctx)
 	case "apply-update":
 		return applyUpdate(ctx)
+	case apps.ProbeCommand:
+		apps.ProbeSandbox(func(option string) { fmt.Fprintln(output, option) })
+		return nil
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
@@ -143,6 +147,10 @@ func serve(ctx context.Context, args []string) error {
 		// The panel must stay usable when leftovers cannot be removed.
 		logger.Error("clean up runtimes", "error", err)
 	}
+	applications, err := apps.New(apps.Config{Store: database, Runner: system.Commands{}})
+	if err != nil {
+		return err
+	}
 	handler, err := web.New(web.Config{
 		Authentication: authentication,
 		Proxy:          proxyService,
@@ -150,6 +158,7 @@ func serve(ctx context.Context, args []string) error {
 		Users:          accounts,
 		Updater:        updater,
 		Runtimes:       runtimeService,
+		Applications:   applications,
 		Logger:         logger,
 	})
 	if err != nil {
@@ -178,6 +187,11 @@ func serve(ctx context.Context, args []string) error {
 	if err := system.NotifyReady(); err != nil {
 		return err
 	}
+	go func() {
+		if err := applications.Recover(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("check applications", "error", err)
+		}
+	}()
 	go runtimeService.CheckDaily(ctx, func(err error) { logger.Warn("check runtime releases", "error", err) })
 	select {
 	case err := <-failed:

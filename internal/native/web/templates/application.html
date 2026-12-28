@@ -1,0 +1,198 @@
+{{define "application.html"}}
+{{template "layout-start" .}}
+{{$app := .Application}}
+<section class="application-details-page">
+  <nav class="application-details-breadcrumb" aria-label="Breadcrumb"><a href="/applications">Applications</a>{{template "breadcrumb-separator"}}<span aria-current="page">{{$app.Name}}</span></nav>
+  <header class="page-heading service-details-heading">
+    <div class="service-details-title">
+      <div class="page-heading-copy">
+        <div class="service-details-name-row">
+          <h1 id="page-title">{{$app.Name}}</h1>
+          {{template "application-status" $app}}
+        </div>
+      </div>
+    </div>
+    {{if eq $app.Type "service"}}
+    <div class="service-details-actions" role="group" aria-label="Application actions">
+      {{if ne $app.State "stopped"}}
+      <form class="service-details-action-form" method="post" action="/applications/{{$app.Name}}/stop">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button class="button button-secondary service-details-action" type="submit">Stop</button>
+      </form>
+      {{end}}
+      <form class="service-details-action-form" method="post" action="/applications/{{$app.Name}}/restart">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button class="button {{if or $app.NeedsRestart (eq $app.State "stopped")}}button-primary{{else}}button-secondary{{end}} service-details-action" type="submit">{{if eq $app.State "stopped"}}Start{{else}}Restart{{end}}</button>
+      </form>
+    </div>
+    {{end}}
+  </header>
+  {{template "alerts" .}}
+  {{if $app.NeedsRestart}}<div class="application-alert application-alert-warning" role="status"><span>The settings, environment, or runtime changed after the application was started. Restart it to use them.</span></div>{{end}}
+
+  <div class="application-tabs" data-application-tabs data-application-initial-tab="{{$app.Tab}}">
+    <div class="application-tablist" role="tablist" aria-label="Application">
+      {{template "application-tab" (tab $app.Tab "overview" "Overview")}}
+      {{if eq $app.Type "service"}}
+      {{template "application-tab" (tab $app.Tab "variables" "Variables")}}
+      {{template "application-tab" (tab $app.Tab "secrets" "Secrets")}}
+      {{end}}
+      {{template "application-tab" (tab $app.Tab "settings" "Settings")}}
+    </div>
+
+    <section class="application-tab-panel" id="overview-panel" role="tabpanel" aria-labelledby="overview-tab" tabindex="0"{{if ne $app.Tab "overview"}} hidden{{end}}>
+      <section class="service-widget" aria-labelledby="overview-title">
+        <header class="service-widget-header"><div class="service-widget-heading"><h2 id="overview-title">Overview</h2></div></header>
+        <div class="service-widget-body">
+          <div class="service-environment-table-wrap">
+            <table class="service-environment-table">
+              <caption class="sr-only">Details of {{$app.Name}}</caption>
+              <tbody>
+                <tr><th scope="row">Type</th><td>{{if eq $app.Type "static"}}Static site{{else}}Service{{end}}</td></tr>
+                {{if eq $app.Type "service"}}
+                <tr><th scope="row">Runtime</th><td>{{if $app.Runtime}}<code>{{$app.Runtime}} {{$app.Line}}</code>{{else}}None{{end}}</td></tr>
+                <tr><th scope="row">Start command</th><td><code>{{$app.Command}}</code></td></tr>
+                {{end}}
+                <tr><th scope="row">Local address</th><td><code>127.0.0.1:{{$app.Port}}</code></td></tr>
+                <tr><th scope="row">Linux user</th><td><code>{{$app.User}}</code></td></tr>
+                <tr><th scope="row">Upload directory</th><td><code>{{$app.Directory}}/app</code></td></tr>
+                {{if eq $app.Type "service"}}<tr><th scope="row">Persistent files</th><td><code>{{$app.Directory}}/data</code><p class="field-help">The application's <code>HOME</code>. Uploads do not replace it.</p></td></tr>{{end}}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    {{if eq $app.Type "service"}}
+    <section class="application-tab-panel" id="variables-panel" role="tabpanel" aria-labelledby="variables-tab" tabindex="0"{{if ne $app.Tab "variables"}} hidden{{end}}>
+      <section class="service-widget" aria-labelledby="variables-title">
+        <header class="service-widget-header">
+          <div class="service-widget-heading"><h2 id="variables-title">Variables</h2><p>Values from <code>vars.env</code> that are not secret. They are passed on as written, without interpolation.</p></div>
+          <a class="button button-primary" href="/applications/{{$app.Name}}?tab=variables&amp;action=add">Add variable</a>
+        </header>
+        <div class="service-widget-body">
+          {{if $app.Environment.Variables}}
+          <div class="service-environment-table-wrap">
+            <table class="service-environment-table">
+              <caption class="sr-only">Variables of {{$app.Name}}</caption>
+              <thead><tr><th scope="col">Name</th><th scope="col">Value</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {{range $app.Environment.Variables}}
+                <tr><th scope="row"><code>{{.Name}}</code></th><td><code class="service-environment-value">{{.Value}}</code></td><td class="application-environment-actions">{{template "variable-actions" (variable $app.Name "variables" .Name)}}</td></tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          {{else}}<p>No variables are configured.</p>{{end}}
+        </div>
+      </section>
+    </section>
+    <section class="application-tab-panel" id="secrets-panel" role="tabpanel" aria-labelledby="secrets-tab" tabindex="0"{{if ne $app.Tab "secrets"}} hidden{{end}}>
+      <section class="service-widget" aria-labelledby="secrets-title">
+        <header class="service-widget-header">
+          <div class="service-widget-heading"><h2 id="secrets-title">Secrets</h2><p>Values from <code>secrets.env</code>. They can be replaced here, but never displayed.</p></div>
+          <a class="button button-primary" href="/applications/{{$app.Name}}?tab=secrets&amp;action=add">Add secret</a>
+        </header>
+        <div class="service-widget-body">
+          {{if $app.Environment.Secrets}}
+          <div class="service-environment-table-wrap">
+            <table class="service-environment-table">
+              <caption class="sr-only">Secrets of {{$app.Name}}</caption>
+              <thead><tr><th scope="col">Name</th><th scope="col">Value</th><th scope="col" class="application-environment-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {{range $app.Environment.Secrets}}
+                <tr><th scope="row"><code>{{.}}</code></th><td><span class="service-environment-masked">Hidden</span></td><td class="application-environment-actions">{{template "variable-actions" (variable $app.Name "secrets" .)}}</td></tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          {{else}}<p>No secrets are configured.</p>{{end}}
+        </div>
+      </section>
+    </section>
+    {{end}}
+
+    <section class="application-tab-panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab" tabindex="0"{{if ne $app.Tab "settings"}} hidden{{end}}>
+      <section class="service-widget" aria-labelledby="settings-title">
+        <header class="service-widget-header"><div class="service-widget-heading"><h2 id="settings-title">Settings</h2></div></header>
+        <div class="service-widget-body">
+          <form class="application-form" method="post" action="/applications/{{$app.Name}}/settings">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            {{template "application-fields" $app.Form}}
+            <footer class="application-form-actions"><button class="button button-primary" type="submit">Save settings</button></footer>
+          </form>
+        </div>
+      </section>
+      <section class="application-danger-zone" aria-labelledby="danger-zone-title">
+        <header class="application-danger-zone-header"><div><h3 id="danger-zone-title">Danger zone</h3></div></header>
+        <div class="application-danger-zone-action">
+          <div class="application-danger-zone-copy"><h4>Delete application</h4><p>Stops the application and removes its Linux user. You choose what happens to the files.</p></div>
+          <a class="button button-destructive" href="/applications/{{$app.Name}}?tab=settings&amp;action=delete">Delete application</a>
+        </div>
+      </section>
+    </section>
+  </div>
+</section>
+{{with $app.Dialog}}
+{{if eq .Action "variable"}}
+<dialog class="application-dialog" data-user-dialog="variable" open aria-modal="true" aria-labelledby="variable-dialog-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="variable-dialog-title">{{if .Original}}{{if .Secret}}Replace secret{{else}}Edit variable{{end}}{{else}}{{if .Secret}}Add secret{{else}}Add variable{{end}}{{end}}</h2></div></header>
+    <form class="application-form" method="post" action="/applications/{{$app.Name}}/variables">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      <input type="hidden" name="kind" value="{{if .Secret}}secret{{else}}variable{{end}}">
+      <input type="hidden" name="original" value="{{.Original}}">
+      {{if .Error}}<div class="application-alert application-dialog-alert" role="alert">{{.Error}}</div>{{end}}
+      <div class="field"><label for="variable-key">Name</label><input id="variable-key" name="key" type="text" value="{{.Key}}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="LOG_LEVEL" required></div>
+      <div class="field"><label for="variable-value">{{if and .Secret .Original}}New value{{else}}Value{{end}}</label><textarea id="variable-value" name="value" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false">{{.Value}}</textarea></div>
+      <footer class="application-form-actions"><a class="button button-secondary" href="/applications/{{$app.Name}}?tab={{$app.Tab}}" data-user-close>Cancel</a><button class="button button-primary" type="submit">Save</button></footer>
+    </form>
+  </div>
+</dialog>
+{{else if eq .Action "delete-variable"}}
+<dialog class="application-dialog" data-user-dialog="delete-variable" open aria-modal="true" aria-labelledby="variable-delete-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="variable-delete-title">Delete {{if .Secret}}secret{{else}}variable{{end}}</h2><p>Remove <code>{{.Key}}</code>? This cannot be undone.</p></div></header>
+    <form class="application-form" method="post" action="/applications/{{$app.Name}}/variables/delete">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      <input type="hidden" name="kind" value="{{if .Secret}}secret{{else}}variable{{end}}">
+      <input type="hidden" name="key" value="{{.Key}}">
+      {{if .Error}}<div class="application-alert application-dialog-alert" role="alert">{{.Error}}</div>{{end}}
+      <footer class="application-form-actions"><a class="button button-secondary" href="/applications/{{$app.Name}}?tab={{$app.Tab}}" data-user-close>Cancel</a><button class="button button-destructive" type="submit">Delete</button></footer>
+    </form>
+  </div>
+</dialog>
+{{else}}
+<dialog class="application-dialog" data-user-dialog="delete" open aria-modal="true" aria-labelledby="application-delete-title">
+  <div class="application-dialog-panel">
+    <header class="application-dialog-header"><div><h2 id="application-delete-title">Delete {{$app.Name}}</h2><p>This stops the application and removes the Linux user <code>{{$app.User}}</code>. It cannot be undone.</p></div></header>
+    <form class="application-form" method="post" action="/applications/{{$app.Name}}/delete">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      <div class="field">
+        <label class="switch-field" for="application-delete-files">
+          <span class="checkbox-field-copy">
+            <span class="checkbox-field-title">Also delete all files</span>
+            <span class="checkbox-field-help">Uploaded files, persistent files, variables, and secrets. Otherwise they stay in <code>{{$app.Directory}}</code> and belong to root.</span>
+          </span>
+          <input class="switch-input sr-only" id="application-delete-files" name="files" type="checkbox" role="switch" value="delete">
+          <span class="switch-visual" aria-hidden="true"><span></span></span>
+        </label>
+      </div>
+      <footer class="application-form-actions"><a class="button button-secondary" href="/applications/{{$app.Name}}?tab=settings" data-user-close>Cancel</a><button class="button button-destructive" type="submit">Delete application</button></footer>
+    </form>
+  </div>
+</dialog>
+{{end}}
+{{end}}
+{{template "layout-end" .}}
+{{end}}
+
+{{define "application-tab"}}<button class="application-tab" id="{{.ID}}-tab" type="button" role="tab" aria-controls="{{.ID}}-panel" aria-selected="{{.Selected}}" tabindex="{{if .Selected}}0{{else}}-1{{end}}" data-application-tab="{{.ID}}-panel">{{.Label}}</button>{{end}}
+
+{{define "variable-actions"}}
+<div class="application-environment-action-group">
+  <a class="button button-secondary" href="/applications/{{.Application}}?tab={{.Tab}}&amp;action=edit&amp;name={{.Name}}">{{if eq .Tab "secrets"}}Replace{{else}}Edit{{end}}<span class="sr-only"> {{.Name}}</span></a>
+  <a class="button button-destructive" href="/applications/{{.Application}}?tab={{.Tab}}&amp;action=delete-variable&amp;name={{.Name}}">Delete<span class="sr-only"> {{.Name}}</span></a>
+</div>
+{{end}}

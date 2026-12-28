@@ -1,0 +1,59 @@
+{{define "application-new.html"}}
+{{template "layout-start" .}}
+<section class="settings-page">
+  <nav class="application-details-breadcrumb" aria-label="Breadcrumb"><a href="/applications">Applications</a>{{template "breadcrumb-separator"}}<span aria-current="page">New</span></nav>
+  <header class="page-heading">
+    <div class="page-heading-copy">
+      <h1 id="page-title">{{if eq .ApplicationForm.Type "static"}}Create static site{{else}}Create service{{end}}</h1>
+      <p>{{if eq .ApplicationForm.Type "static"}}Caddy serves the uploaded files. No program runs.{{else}}One program that runs in the background and answers on a local port.{{end}}</p>
+    </div>
+  </header>
+  {{template "alerts" .}}
+  <section class="service-widget">
+    <div class="service-widget-body">
+      <form class="application-form" method="post" action="/applications">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="hidden" name="type" value="{{.ApplicationForm.Type}}">
+        <div class="field">
+          <label for="application-name">Name</label>
+          <input id="application-name" name="name" type="text" value="{{.ApplicationForm.Name}}" maxlength="28" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="my-app" aria-describedby="application-name-help" required autofocus>
+          <span class="field-help" id="application-name-help">Lowercase letters, digits, and hyphens. It names the Linux user and the directory, and cannot be changed later.</span>
+        </div>
+        {{template "application-fields" .ApplicationForm}}
+        <footer class="application-form-actions"><a class="button button-secondary" href="/applications">Cancel</a><button class="button button-primary" type="submit">Create</button></footer>
+      </form>
+    </div>
+  </section>
+</section>
+{{template "layout-end" .}}
+{{end}}
+
+{{define "application-fields"}}
+{{$form := .}}
+{{if eq .Type "static"}}
+<div class="field">
+  <label class="switch-field" for="application-fallback">
+    <span class="checkbox-field-copy">
+      <span class="checkbox-field-title">Single-page application</span>
+      <span class="checkbox-field-help">Serve <code>index.html</code> for paths that do not exist. Otherwise visitors get <code>404.html</code>, or an empty page without it.</span>
+    </span>
+    <input class="switch-input sr-only" id="application-fallback" name="fallback" type="checkbox" role="switch" value="yes"{{if .Fallback}} checked{{end}}>
+    <span class="switch-visual" aria-hidden="true"><span></span></span>
+  </label>
+</div>
+{{else}}
+<div class="field">
+  <label for="application-runtime">Runtime</label>
+  <select id="application-runtime" name="runtime" aria-describedby="application-runtime-help">
+    <option value="">None</option>
+    {{range $runtime := .Runtimes}}{{range .Installed}}<option value="{{$runtime.ID}}/{{.Line}}"{{if $form.Selected $runtime.ID .Line}} selected{{end}}>{{$runtime.Name}} {{.Line}}</option>{{end}}{{end}}
+  </select>
+  <span class="field-help" id="application-runtime-help">Only versions installed on the <a href="/runtimes">Runtimes</a> page are listed. A compiled program needs none.</span>
+</div>
+<div class="field">
+  <label for="application-command">Start command</label>
+  <input id="application-command" name="command" type="text" value="{{.Command}}" maxlength="4096" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="bun run server.ts" aria-describedby="application-command-help" required>
+  <span class="field-help" id="application-command-help">Runs in the upload directory, without a shell. Use <code>./name</code> for an uploaded program. It must listen on <code>127.0.0.1</code> and the port in <code>$PORT</code>. Do not put secrets here, because every local user can see it.</span>
+</div>
+{{end}}
+{{end}}

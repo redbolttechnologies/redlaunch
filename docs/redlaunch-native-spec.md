@@ -157,8 +157,7 @@ it and explains why. It does not modify the existing configuration.
   current build, switched atomically, and the previous build is kept for
   rollback.
 - After a switch, the panel offers to restart affected applications.
-- A version cannot be removed while an application uses it. This check, the list
-  of applications using a runtime, and the restart offer arrive with phase 4.
+- A version cannot be removed while an application uses it.
 
 ## Applications
 
@@ -167,13 +166,14 @@ There are two types:
 | Type | Behavior |
 | --- | --- |
 | Service | One systemd service with a start command, runtime version, and localhost port |
-| Static site | Files served by Caddy, with no process |
+| Static site | Files served by Caddy, with no process of its own |
 
 Every application has its own Linux user and directory:
 
 ```text
 <name>/
   app/          uploaded files
+  data/         files that must survive an upload, and the service's HOME
   vars.env      non-secret variables
   secrets.env   secrets
 ```
@@ -197,6 +197,10 @@ Every application has its own Linux user and directory:
   putting secrets in a start command.
 - The panel assigns each service a unique localhost port, provided as `PORT`
   *(proposed)*. The application must bind to `127.0.0.1`.
+- Static sites are served by a second Caddy process with its own unprivileged
+  user, and the main Caddy proxies to it. The main one can read the certificate
+  keys, so an uploaded symbolic link could otherwise publish them. The second one
+  reads only what every local user can read.
 - Localhost ports and databases are reachable by every local process.
   Applications are separated by user and credentials, not by network.
 - Domains, paths, and proxy settings work as in Redlaunch. The generated

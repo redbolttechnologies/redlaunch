@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/runtimes"
@@ -29,11 +30,19 @@ type runtimeRemoval struct {
 	Default bool
 }
 
+// runtimeUsers describes the applications that use a version.
+type runtimeUsers struct {
+	Names []string
+	// Outdated means a running application still uses the earlier build.
+	Outdated bool
+}
+
 var runtimeNotices = map[string]string{
-	"checked":  "The release information is up to date.",
-	"rollback": "The previous build is active again. Restart programs that still use the other build.",
-	"default":  "The default version was changed. Sign in to the shell again if a command is not found.",
-	"removed":  "The version was removed.",
+	"checked":   "The release information is up to date.",
+	"rollback":  "The previous build is active again. Restart applications that still use the other build.",
+	"default":   "The default version was changed. Sign in to the shell again if a command is not found.",
+	"removed":   "The version was removed.",
+	"restarted": "The applications were restarted.",
 }
 
 func (h *Handler) runtimesPage(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +93,7 @@ func (h *Handler) changeRuntime(w http.ResponseWriter, r *http.Request, change f
 	}
 	status, message := http.StatusBadRequest, ""
 	var exists *runtimes.CommandExistsError
+	var inUse *runtimes.InUseError
 	switch {
 	case errors.Is(err, job.ErrRunning):
 		status, message = http.StatusConflict, "Another runtime change is running. Try again when it has finished."
@@ -97,6 +107,8 @@ func (h *Handler) changeRuntime(w http.ResponseWriter, r *http.Request, change f
 		message = "No previous build is available."
 	case errors.As(err, &exists):
 		message = "The default was not changed, because " + exists.Path + " already exists and was not created by Redlaunch Native."
+	case errors.As(err, &inUse):
+		status, message = http.StatusConflict, "The version was not removed, because applications use it: "+strings.Join(inUse.Applications, ", ")+". Select another version for them first."
 	default:
 		h.logger.Error("change runtime", "error", err)
 		status, message = http.StatusInternalServerError, "The change failed. Check the panel log."
@@ -145,6 +157,20 @@ func (h *Handler) writeRuntimes(w http.ResponseWriter, r *http.Request, status i
 	if data.Runtimes, err = h.runtimes.List(r.Context()); err != nil {
 		h.fail(w, "list runtimes", err)
 		return
+	}
+	all, err := h.applications.List(r.Context())
+	if err != nil {
+		h.fail(w, "list applications", err)
+		return
+	}
+	data.RuntimeUsers = map[string]runtimeUsers{}
+	for _, a := range all {
+		if a.Runtime != "" {
+			users := data.RuntimeUsers[a.Runtime+"/"+a.Line]
+			users.Names = append(users.Names, a.Name)
+			users.Outdated = users.Outdated || a.NeedsRestart
+			data.RuntimeUsers[a.Runtime+"/"+a.Line] = users
+		}
 	}
 	for _, runtime := range data.Runtimes {
 		for _, installed := range runtime.Installed {

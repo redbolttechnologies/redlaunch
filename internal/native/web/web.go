@@ -17,6 +17,7 @@ import (
 	"redlaunch/internal/application"
 	"redlaunch/internal/auth"
 	"redlaunch/internal/metrics"
+	"redlaunch/internal/native/apps"
 	"redlaunch/internal/native/job"
 	"redlaunch/internal/native/proxy"
 	"redlaunch/internal/native/runtimes"
@@ -51,21 +52,23 @@ type Config struct {
 	Users          Users
 	Updater        Updater
 	Runtimes       Runtimes
+	Applications   Applications
 	Logger         *slog.Logger
 }
 
 // Handler serves the panel.
 type Handler struct {
-	proxy     Proxy
-	metrics   Metrics
-	users     Users
-	updater   Updater
-	runtimes  Runtimes
-	logger    *slog.Logger
-	templates *template.Template
-	sessions  *websession.Manager
-	hostname  string
-	address   string
+	proxy        Proxy
+	metrics      Metrics
+	users        Users
+	updater      Updater
+	runtimes     Runtimes
+	applications Applications
+	logger       *slog.Logger
+	templates    *template.Template
+	sessions     *websession.Manager
+	hostname     string
+	address      string
 }
 
 // page contains the values used by the shared layout and one page body.
@@ -91,6 +94,13 @@ type page struct {
 
 	Runtimes []runtimes.Overview
 	Removal  *runtimeRemoval
+	// RuntimeUsers lists the applications by "runtime/line".
+	RuntimeUsers map[string]runtimeUsers
+
+	Applications    []apps.Overview
+	Sandbox         apps.Sandbox
+	ApplicationForm applicationForm
+	Application     *applicationPage
 }
 
 // progress is the dialog that follows a background operation.
@@ -113,18 +123,22 @@ func New(config Config) (*Handler, error) {
 	if config.Authentication == nil || !config.Authentication.Enabled() {
 		return nil, errors.New("authentication is required")
 	}
-	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Runtimes == nil || config.Logger == nil {
-		return nil, errors.New("proxy, metrics, users, updater, runtimes, and logger are required")
+	if config.Proxy == nil || config.Metrics == nil || config.Users == nil || config.Updater == nil || config.Runtimes == nil || config.Applications == nil || config.Logger == nil {
+		return nil, errors.New("proxy, metrics, users, updater, runtimes, applications, and logger are required")
 	}
 	templates, err := template.New("native").Funcs(template.FuncMap{
 		"percent": func(value float64) string { return fmt.Sprintf("%.1f%%", max(value, 0)) },
 		"size":    size,
 		"ratio":   ratio,
+		"tab": func(current, id, label string) tabLink {
+			return tabLink{ID: id, Label: label, Selected: current == id}
+		},
+		"variable": func(application, tab, name string) variableLink { return variableLink{application, tab, name} },
 	}).ParseFS(templateFiles, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, runtimes: config.Runtimes, logger: config.Logger, templates: templates, address: localAddress()}
+	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, users: config.Users, updater: config.Updater, runtimes: config.Runtimes, applications: config.Applications, logger: config.Logger, templates: templates, address: localAddress()}
 	if h.hostname, err = os.Hostname(); err != nil {
 		h.hostname = "Unavailable"
 	}
@@ -169,6 +183,16 @@ func (h *Handler) Routes() (http.Handler, error) {
 	}))
 	mux.HandleFunc("GET /dashboard", h.afterSetup(h.dashboard))
 	mux.HandleFunc("GET /dashboard/metrics", h.afterSetup(h.dashboardMetrics))
+	mux.HandleFunc("GET /applications", h.afterSetup(h.applicationsPage))
+	mux.HandleFunc("GET /applications/new", h.afterSetup(h.newApplication))
+	mux.HandleFunc("POST /applications", h.afterSetup(h.createApplication))
+	mux.HandleFunc("GET /applications/{name}", h.afterSetup(h.applicationPage))
+	mux.HandleFunc("POST /applications/{name}/settings", h.afterSetup(h.updateApplication))
+	mux.HandleFunc("POST /applications/{name}/restart", h.afterSetup(h.restartApplication))
+	mux.HandleFunc("POST /applications/{name}/stop", h.afterSetup(h.stopApplication))
+	mux.HandleFunc("POST /applications/{name}/delete", h.afterSetup(h.deleteApplication))
+	mux.HandleFunc("POST /applications/{name}/variables", h.afterSetup(h.setVariable))
+	mux.HandleFunc("POST /applications/{name}/variables/delete", h.afterSetup(h.deleteVariable))
 	mux.HandleFunc("GET /runtimes", h.afterSetup(h.runtimesPage))
 	mux.HandleFunc("POST /runtimes/check", h.afterSetup(h.checkRuntimes))
 	mux.HandleFunc("POST /runtimes/install", h.afterSetup(h.installRuntime))
@@ -176,6 +200,7 @@ func (h *Handler) Routes() (http.Handler, error) {
 	mux.HandleFunc("POST /runtimes/default", h.afterSetup(h.setDefaultRuntime))
 	mux.HandleFunc("POST /runtimes/default/clear", h.afterSetup(h.clearDefaultRuntime))
 	mux.HandleFunc("POST /runtimes/remove", h.afterSetup(h.removeRuntime))
+	mux.HandleFunc("POST /runtimes/restart", h.afterSetup(h.restartRuntimeApplications))
 	mux.HandleFunc("GET /runtimes/progress", h.afterSetup(h.runtimeProgressPage))
 	mux.HandleFunc("GET /runtimes/progress/status", h.afterSetup(h.runtimeStatus))
 	mux.HandleFunc("GET /settings", h.afterSetup(h.settings))
