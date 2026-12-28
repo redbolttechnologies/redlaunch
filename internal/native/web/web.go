@@ -1,0 +1,360 @@
+// Package web contains the Redlaunch Native HTTP interface.
+package web
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+
+	"redlaunch/internal/application"
+	"redlaunch/internal/auth"
+	"redlaunch/internal/metrics"
+	"redlaunch/internal/native/proxy"
+	"redlaunch/internal/version"
+	"redlaunch/internal/webassets"
+	"redlaunch/internal/websession"
+)
+
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+// Proxy installs Caddy and publishes the panel.
+type Proxy interface {
+	Installed(context.Context) (bool, error)
+	StartInstall(ctx context.Context, domain string) error
+	Progress() (proxy.Progress, bool)
+	Domain(context.Context) (string, error)
+	SetDomain(ctx context.Context, domain string) error
+}
+
+// Metrics collects the dashboard's resource usage.
+type Metrics interface {
+	Collect(context.Context) (metrics.Snapshot, error)
+}
+
+// Config contains the required dependencies.
+type Config struct {
+	Authentication websession.Authentication
+	Proxy          Proxy
+	Metrics        Metrics
+	Logger         *slog.Logger
+}
+
+// Handler serves the panel.
+type Handler struct {
+	proxy     Proxy
+	metrics   Metrics
+	logger    *slog.Logger
+	templates *template.Template
+	sessions  *websession.Manager
+	hostname  string
+	address   string
+}
+
+// page contains the values used by the shared layout and one page body.
+type page struct {
+	Title     string
+	Active    string
+	CSRFToken string
+	User      *auth.User
+	Hostname  string
+	Address   string
+	Error     string
+	Notice    string
+	Domain    string
+	Progress  *proxy.Progress
+	Metrics   metrics.Snapshot
+	Version   version.Info
+}
+
+// New creates the HTTP interface. It fails without authentication.
+func New(config Config) (*Handler, error) {
+	if config.Authentication == nil || !config.Authentication.Enabled() {
+		return nil, errors.New("authentication is required")
+	}
+	if config.Proxy == nil || config.Metrics == nil || config.Logger == nil {
+		return nil, errors.New("proxy, metrics, and logger are required")
+	}
+	templates, err := template.New("native").Funcs(template.FuncMap{
+		"percent": func(value float64) string { return fmt.Sprintf("%.1f%%", max(value, 0)) },
+		"size":    size,
+		"ratio":   ratio,
+	}).ParseFS(templateFiles, "templates/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("parse templates: %w", err)
+	}
+	h := &Handler{proxy: config.Proxy, metrics: config.Metrics, logger: config.Logger, templates: templates, address: localAddress()}
+	if h.hostname, err = os.Hostname(); err != nil {
+		h.hostname = "Unavailable"
+	}
+	h.sessions, err = websession.New(websession.Config{
+		Authentication: config.Authentication,
+		Logger:         config.Logger,
+		CookiePrefix:   "redlaunch_native",
+		Domains:        h.domains,
+		// The panel listens on loopback only, so a request for its public
+		// hostname came through Caddy over HTTPS. Requests through an SSH
+		// tunnel use localhost and plain HTTP.
+		SecureRequest: func(r *http.Request) bool {
+			domain, err := h.proxy.Domain(r.Context())
+			return err == nil && domain != "" && websession.RequestUsesPublicHost(r, domain)
+		},
+		RenderLogin: func(w http.ResponseWriter, status int, login websession.LoginPage) {
+			h.write(w, status, "login.html", login)
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create session manager: %w", err)
+	}
+	return h, nil
+}
+
+// Routes returns the protected application handler.
+func (h *Handler) Routes() (http.Handler, error) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("GET /login", h.sessions.Login)
+	mux.HandleFunc("POST /login", h.sessions.PasswordLogin)
+	mux.HandleFunc("GET /auth/google", h.sessions.GoogleLogin)
+	mux.HandleFunc("GET /auth/google/callback", h.sessions.GoogleCallback)
+	mux.HandleFunc("POST /logout", h.sessions.Logout)
+	mux.HandleFunc("GET /setup", h.setup)
+	mux.HandleFunc("POST /setup", h.startSetup)
+	mux.HandleFunc("GET /setup/status", h.setupStatus)
+	mux.HandleFunc("GET /{$}", h.afterSetup(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+	}))
+	mux.HandleFunc("GET /dashboard", h.afterSetup(h.dashboard))
+	mux.HandleFunc("GET /dashboard/metrics", h.afterSetup(h.dashboardMetrics))
+	mux.HandleFunc("GET /settings", h.afterSetup(h.settings))
+	mux.HandleFunc("POST /settings/domain", h.afterSetup(h.saveDomain))
+	if err := webassets.Register(mux); err != nil {
+		return nil, fmt.Errorf("mount static files: %w", err)
+	}
+	return h.sessions.Protect(mux), nil
+}
+
+// afterSetup sends the browser to first-run setup until it has completed.
+func (h *Handler) afterSetup(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		installed, err := h.proxy.Installed(r.Context())
+		if err != nil {
+			h.fail(w, "read setup state", err)
+			return
+		}
+		if !installed {
+			http.Redirect(w, r, "/setup", http.StatusSeeOther)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
+	installed, err := h.proxy.Installed(r.Context())
+	if err != nil {
+		h.fail(w, "read setup state", err)
+		return
+	}
+	progress := h.setupProgress()
+	if installed && progress == nil {
+		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+		return
+	}
+	if progress != nil && progress.State != "running" {
+		// Finished jobs are shown by the status poll. A fresh visit starts over
+		// after a failure and continues after success.
+		if installed {
+			http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+			return
+		}
+		progress = nil
+	}
+	h.writeSetup(w, r, http.StatusOK, page{Progress: progress})
+}
+
+func (h *Handler) startSetup(w http.ResponseWriter, r *http.Request) {
+	if !h.validForm(w, r) {
+		return
+	}
+	domain := r.PostForm.Get("domain")
+	err := h.proxy.StartInstall(r.Context(), domain)
+	switch {
+	case err == nil, errors.Is(err, proxy.ErrInstallRunning):
+		h.writeSetup(w, r, http.StatusOK, page{Domain: domain, Progress: h.setupProgress()})
+	case errors.Is(err, proxy.ErrDomainInvalid):
+		h.writeSetup(w, r, http.StatusBadRequest, page{Domain: domain, Error: domainError})
+	case errors.Is(err, proxy.ErrAlreadyInstalled):
+		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+	default:
+		h.fail(w, "start setup", err)
+	}
+}
+
+func (h *Handler) setupStatus(w http.ResponseWriter, r *http.Request) {
+	progress := h.setupProgress()
+	if progress == nil {
+		http.NotFound(w, r)
+		return
+	}
+	h.write(w, http.StatusOK, "setup-progress", page{Progress: progress})
+}
+
+func (h *Handler) setupProgress() *proxy.Progress {
+	progress, ok := h.proxy.Progress()
+	if !ok {
+		return nil
+	}
+	return &progress
+}
+
+func (h *Handler) writeSetup(w http.ResponseWriter, r *http.Request, status int, data page) {
+	data.Title, data.Active = "Setup", "setup"
+	h.writePage(w, r, status, "setup.html", data)
+}
+
+func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
+	h.writePage(w, r, http.StatusOK, "dashboard.html", h.dashboardPage(r))
+}
+
+func (h *Handler) dashboardMetrics(w http.ResponseWriter, r *http.Request) {
+	h.write(w, http.StatusOK, "dashboard-metrics", h.dashboardPage(r))
+}
+
+func (h *Handler) dashboardPage(r *http.Request) page {
+	data := page{Title: "Dashboard", Active: "dashboard"}
+	var err error
+	if data.Metrics, err = h.metrics.Collect(r.Context()); err != nil {
+		h.logger.Error("collect metrics", "error", err)
+		data.Error = "Server metrics are temporarily unavailable."
+	}
+	return data
+}
+
+func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
+	domain, err := h.proxy.Domain(r.Context())
+	if err != nil {
+		h.fail(w, "read panel domain", err)
+		return
+	}
+	data := page{Domain: domain}
+	if r.URL.Query().Get("saved") == "1" {
+		data.Notice = "The panel domain was saved."
+	}
+	h.writeSettings(w, r, http.StatusOK, data)
+}
+
+func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request) {
+	if !h.validForm(w, r) {
+		return
+	}
+	domain := r.PostForm.Get("domain")
+	err := h.proxy.SetDomain(r.Context(), domain)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/settings?saved=1", http.StatusSeeOther)
+	case errors.Is(err, proxy.ErrDomainInvalid):
+		h.writeSettings(w, r, http.StatusBadRequest, page{Domain: domain, Error: domainError})
+	default:
+		h.logger.Error("save panel domain", "error", err)
+		h.writeSettings(w, r, http.StatusBadGateway, page{Domain: domain, Error: "Caddy did not accept the change. The previous configuration is still active."})
+	}
+}
+
+func (h *Handler) writeSettings(w http.ResponseWriter, r *http.Request, status int, data page) {
+	data.Title, data.Active, data.Version = "Settings", "settings", version.Current()
+	h.writePage(w, r, status, "settings.html", data)
+}
+
+const domainError = "Enter a full domain name such as panel.example.com, or leave the field empty."
+
+func (h *Handler) validForm(w http.ResponseWriter, r *http.Request) bool {
+	if err := websession.ParseForm(w, r); err != nil {
+		http.Error(w, "The request was invalid.", http.StatusBadRequest)
+		return false
+	}
+	if !h.sessions.ValidCSRF(r) {
+		http.Error(w, "This page expired. Refresh it and try again.", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func (h *Handler) writePage(w http.ResponseWriter, r *http.Request, status int, name string, data page) {
+	data.CSRFToken = h.sessions.CSRFToken(w, r)
+	data.Hostname, data.Address = h.hostname, h.address
+	if user, ok := websession.User(r.Context()); ok {
+		data.User = &user
+	}
+	h.write(w, status, name, data)
+}
+
+func (h *Handler) write(w http.ResponseWriter, status int, name string, data any) {
+	var body bytes.Buffer
+	if err := h.templates.ExecuteTemplate(&body, name, data); err != nil {
+		h.fail(w, "render "+name, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(body.Bytes())
+}
+
+func (h *Handler) fail(w http.ResponseWriter, action string, err error) {
+	h.logger.Error(action, "error", err)
+	http.Error(w, "The request could not be completed. Check the panel log.", http.StatusInternalServerError)
+}
+
+func (h *Handler) domains(ctx context.Context) ([]application.RedlaunchDomain, error) {
+	name, err := h.proxy.Domain(ctx)
+	if err != nil || name == "" {
+		return nil, err
+	}
+	return []application.RedlaunchDomain{{Name: name}}, nil
+}
+
+// localAddress returns the address used for outgoing traffic. Connecting a UDP
+// socket selects a route without sending anything.
+func localAddress() string {
+	connection, err := net.Dial("udp", "192.0.2.1:9")
+	if err != nil {
+		return "Unavailable"
+	}
+	defer connection.Close()
+	host, _, err := net.SplitHostPort(connection.LocalAddr().String())
+	if err != nil {
+		return "Unavailable"
+	}
+	return host
+}
+
+func ratio(used, total uint64) float64 {
+	if total == 0 {
+		return 0
+	}
+	return min(float64(used)/float64(total)*100, 100)
+}
+
+func size(bytes uint64) string {
+	units := strings.Fields("B KB MB GB TB PB")
+	value, unit := float64(bytes), 0
+	for value >= 1024 && unit < len(units)-1 {
+		value /= 1024
+		unit++
+	}
+	if unit == 0 {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	return fmt.Sprintf("%.1f %s", value, units[unit])
+}

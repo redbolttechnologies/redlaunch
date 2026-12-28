@@ -1,0 +1,59 @@
+{{define "dashboard.html"}}
+{{template "layout-start" .}}
+<section class="dashboard-page">
+  <header class="page-heading">
+    <div class="page-heading-copy">
+      <h1 id="page-title">Dashboard</h1>
+      <p>Monitor resource usage on this server.</p>
+    </div>
+    <button class="button button-secondary" type="button" hx-get="/dashboard/metrics" hx-target="#dashboard-metrics" hx-indicator="#dashboard-refresh-indicator">Refresh <span class="dashboard-refresh-indicator" id="dashboard-refresh-indicator">Updating…</span></button>
+  </header>
+  <div class="dashboard-metrics" id="dashboard-metrics" hx-get="/dashboard/metrics" hx-trigger="every 10s" hx-swap="innerHTML" hx-indicator="#dashboard-refresh-indicator">
+    {{template "dashboard-metrics" .}}
+  </div>
+</section>
+{{template "layout-end" .}}
+{{end}}
+
+{{define "dashboard-gauge"}}
+<svg class="dashboard-gauge" viewBox="0 0 40 40" role="img" aria-label="{{percent .}} used">
+  <circle class="dashboard-gauge-track" cx="20" cy="20" r="15.9155" fill="none" stroke-width="5"></circle>
+  <circle class="dashboard-gauge-fill" cx="20" cy="20" r="15.9155" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="{{.}} 100" transform="rotate(-90 20 20)"></circle>
+</svg>
+{{end}}
+
+{{define "dashboard-metrics"}}
+{{if .Error}}<div class="dashboard-alert" role="alert">{{.Error}}</div>{{else}}
+{{if .Metrics.Stale}}<p class="dashboard-metrics-stale" role="status">Refresh unavailable; showing the last valid sample.</p>{{end}}
+<section class="dashboard-overview-grid" aria-label="Resource usage">
+  <article class="service-widget dashboard-resource-card dashboard-cpu">
+    <header class="service-widget-header"><div class="service-widget-heading"><h2>CPU usage</h2><p>Share of the CPU time available to this server</p></div></header>
+    <div class="service-widget-body dashboard-resource-body">{{template "dashboard-gauge" .Metrics.CPUUsagePercent}}<div><p class="dashboard-metric-value">{{percent .Metrics.CPUUsagePercent}}</p></div></div>
+  </article>
+  <article class="service-widget dashboard-resource-card dashboard-memory">
+    <header class="service-widget-header"><div class="service-widget-heading"><h2>Memory usage</h2><p>Memory available to this server</p></div></header>
+    <div class="service-widget-body dashboard-resource-body">{{template "dashboard-gauge" (ratio .Metrics.Memory.UsedBytes .Metrics.Memory.TotalBytes)}}<div><p class="dashboard-metric-value">{{percent (ratio .Metrics.Memory.UsedBytes .Metrics.Memory.TotalBytes)}}</p><p class="dashboard-metric-help">{{size .Metrics.Memory.UsedBytes}} / {{size .Metrics.Memory.TotalBytes}}</p></div></div>
+  </article>
+  <article class="service-widget dashboard-resource-card dashboard-disk">
+    <header class="service-widget-header"><div class="service-widget-heading"><h2>Disk usage</h2><p>Root filesystem, which a container may share with its host</p></div></header>
+    <div class="service-widget-body dashboard-resource-body">{{template "dashboard-gauge" (ratio .Metrics.Disk.UsedBytes .Metrics.Disk.TotalBytes)}}<div><p class="dashboard-metric-value">{{percent (ratio .Metrics.Disk.UsedBytes .Metrics.Disk.TotalBytes)}}</p><p class="dashboard-metric-help">{{size .Metrics.Disk.UsedBytes}} used</p><p class="dashboard-metric-help">{{size .Metrics.Disk.AvailableBytes}} available</p></div></div>
+  </article>
+</section>
+<div class="dashboard-process-grid">
+  <section class="service-widget dashboard-process-widget" aria-labelledby="cpu-processes-title">
+    <header class="service-widget-header"><div class="service-widget-heading"><h2 id="cpu-processes-title">Top processes by CPU</h2><p>CPU can exceed 100% across multiple cores.</p></div></header>
+    <div class="dashboard-process-table-wrap"><table class="dashboard-process-table">
+      <thead><tr><th scope="col">Process</th><th scope="col">PID</th><th scope="col">CPU</th><th scope="col">Memory</th></tr></thead>
+      <tbody>{{range .Metrics.TopCPU}}<tr><th scope="row"><code title="{{.Name}}">{{.Name}}</code></th><td><code>{{.PID}}</code></td><td><code>{{percent .CPUPercent}}</code></td><td><code>{{size .MemoryBytes}}</code></td></tr>{{else}}<tr><td class="dashboard-process-empty" colspan="4">No processes found.</td></tr>{{end}}</tbody>
+    </table></div>
+  </section>
+  <section class="service-widget dashboard-process-widget" aria-labelledby="memory-processes-title">
+    <header class="service-widget-header"><div class="service-widget-heading"><h2 id="memory-processes-title">Top processes by memory</h2><p>Resident memory, including shared pages.</p></div></header>
+    <div class="dashboard-process-table-wrap"><table class="dashboard-process-table">
+      <thead><tr><th scope="col">Process</th><th scope="col">PID</th><th scope="col">CPU</th><th scope="col">Memory</th></tr></thead>
+      <tbody>{{range .Metrics.TopMemory}}<tr><th scope="row"><code title="{{.Name}}">{{.Name}}</code></th><td><code>{{.PID}}</code></td><td><code>{{percent .CPUPercent}}</code></td><td><code>{{size .MemoryBytes}}</code></td></tr>{{else}}<tr><td class="dashboard-process-empty" colspan="4">No processes found.</td></tr>{{end}}</tbody>
+    </table></div>
+  </section>
+</div>
+{{end}}
+{{end}}

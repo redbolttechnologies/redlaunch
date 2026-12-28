@@ -1,0 +1,52 @@
+{{define "settings.html"}}
+{{template "layout-start" .}}
+<section class="settings-page">
+  <header class="page-heading">
+    <div class="page-heading-copy">
+      <h1 id="page-title">Settings</h1>
+      <p>Settings for this Redlaunch Native installation.</p>
+    </div>
+  </header>
+  {{if .Error}}
+  <div class="setup-alert" role="alert">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"></circle>
+      <path d="M12 8v4M12 16h.01"></path>
+    </svg>
+    <span>{{.Error}}</span>
+  </div>
+  {{end}}
+  {{if .Notice}}<div class="application-notice" role="status">{{.Notice}}</div>{{end}}
+  <section class="service-widget" aria-labelledby="public-access-title">
+    <header class="service-widget-header">
+      <div class="service-widget-heading">
+        <h2 id="public-access-title">Public access</h2>
+        <p>Publish the panel through Caddy over HTTPS.</p>
+      </div>
+    </header>
+    <div class="service-widget-body">
+  <form class="application-form" action="/settings/domain" method="post">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <div class="field">
+      <label for="panel-domain">Panel domain</label>
+      <input id="panel-domain" name="domain" value="{{.Domain}}" placeholder="panel.example.com" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="253" aria-describedby="panel-domain-help">
+      <p class="field-help" id="panel-domain-help">Optional. Point the domain's DNS record at this server first, so Caddy can get an HTTPS certificate. Without a domain, the panel is reachable only through an SSH tunnel.</p>
+    </div>
+    <div class="setup-actions">
+      <button class="button button-primary" type="submit">Save domain</button>
+    </div>
+  </form>
+    </div>
+  </section>
+  <section class="service-widget" aria-labelledby="version-title">
+    <header class="service-widget-header">
+      <div class="service-widget-heading">
+        <h2 id="version-title">Version</h2>
+        <p>The installed Redlaunch Native release.</p>
+      </div>
+    </header>
+    <div class="service-widget-body"><p><code>{{.Version.Version}}</code>, commit <code>{{.Version.Commit}}</code></p></div>
+  </section>
+</section>
+{{template "layout-end" .}}
+{{end}}

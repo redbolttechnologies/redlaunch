@@ -1,0 +1,109 @@
+{{define "layout-start"}}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redlaunch Native · {{.Title}}</title>
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/copy.js" defer></script>
+  <script src="/static/htmx.min.js" defer></script>
+  {{if .Progress}}<script src="/static/setup.js" defer></script>{{end}}
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <a class="brand" href="/" aria-label="Redlaunch Native home">
+          {{template "brand" .}}
+        </a>
+      </div>
+
+      {{if ne .Active "setup"}}
+      <nav class="side-menu" aria-label="Primary navigation">
+        <a class="side-menu-item{{if eq .Active "dashboard"}} side-menu-item-active{{end}}" href="/dashboard"{{if eq .Active "dashboard"}} aria-current="page"{{end}}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19V5M4 19h16"></path>
+            <path d="m7 15 3-4 3 2 5-6"></path>
+          </svg>
+          <span>Dashboard</span>
+        </a>
+        <a class="side-menu-item{{if eq .Active "settings"}} side-menu-item-active{{end}}" href="/settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+          </svg>
+          <span>Settings</span>
+        </a>
+      </nav>
+      {{end}}
+
+      {{with .User}}
+      <section class="sidebar-user-widget" aria-label="Signed-in user">
+        <div class="sidebar-user-copy">
+          <span class="sidebar-user-email" title="{{.Email}}">{{.Email}}</span>
+        </div>
+        <form class="sidebar-logout-form" method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <button class="icon-button sidebar-logout" type="submit" aria-label="Log out" title="Log out">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"></path>
+              <path d="m14 8 4 4-4 4"></path>
+              <path d="M18 12H9"></path>
+            </svg>
+          </button>
+        </form>
+      </section>
+      {{end}}
+    </aside>
+
+    <header class="main-header">
+      <section class="server-info" aria-labelledby="server-info-title">
+        <div class="server-info-heading">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="6" rx="1"></rect>
+            <rect x="3" y="14" width="18" height="6" rx="1"></rect>
+            <path d="M7 7h.01M7 17h.01"></path>
+          </svg>
+          <h2 id="server-info-title">Server</h2>
+        </div>
+        <dl class="server-info-details">
+          <div class="server-info-row">
+            <dt>Hostname</dt>
+            <dd title="{{.Hostname}}">
+              <span class="server-info-value">{{.Hostname}}</span>
+              <button class="icon-button server-info-copy" type="button" data-copy-value="{{.Hostname}}" aria-label="Copy hostname" title="Copy hostname">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="8" y="8" width="11" height="11" rx="2"></rect>
+                  <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
+                </svg>
+              </button>
+            </dd>
+          </div>
+          <div class="server-info-row">
+            <dt>IP address</dt>
+            <dd title="{{.Address}}">
+              <span class="server-info-value">{{.Address}}</span>
+              <button class="icon-button server-info-copy" type="button" data-copy-value="{{.Address}}" aria-label="Copy IP address" title="Copy IP address">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="8" y="8" width="11" height="11" rx="2"></rect>
+                  <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
+                </svg>
+              </button>
+            </dd>
+          </div>
+        </dl>
+      </section>
+    </header>
+
+    <main class="main-content{{if eq .Active "setup"}} setup-page{{end}}" aria-labelledby="page-title">
+{{end}}
+
+{{define "layout-end"}}
+    </main>
+  </div>
+</body>
+</html>
+{{end}}
